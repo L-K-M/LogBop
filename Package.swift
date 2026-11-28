@@ -17,6 +17,7 @@ products += [
 targets += [
     .target(name: "LogViewerUI", dependencies: ["LogViewerCore"]),
     .executableTarget(name: "LogBop", dependencies: ["LogViewerCore", "LogViewerUI"]),
+    .testTarget(name: "LogBopTests", dependencies: ["LogBop"]),
 ]
 #endif
 

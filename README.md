@@ -13,6 +13,10 @@ open -a "$PWD/dist/LogBop.app" /path/to/example.log
 
 The script builds an ad-hoc signed app for this Mac's architecture. You can also launch the app and choose **File → Open…** to open several files, each in its own window.
 
+The startup screen offers readable log locations under **macOS** and **Apps**. Files such as `/var/log/system.log` and `/var/log/install.log` open directly. Folder shortcuts open the file picker there. Choose **Unified Log** to open Apple's [Console](https://support.apple.com/guide/console/log-messages-cnsl1012/1.1/mac/27) for live macOS messages and reports.
+
+App shortcuts cover Chrome and Chromium, VS Code, Docker Desktop, Zoom, and Homebrew. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
+
 Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
 
 The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked.
@@ -23,7 +27,7 @@ The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it ret
 - `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced.
 - `LogBop` builds the standalone app.
 
-Run `swift test` here for automatic parsing, history limits, appends, rotation and truncation tests.
+Run `swift test` here for automatic parsing, history limits, appends, rotation and truncation tests. On macOS it also checks log location discovery against temporary folders.
 
 ## App icon
 

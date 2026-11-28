@@ -20,7 +20,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
-        if logWindows.isEmpty { showWelcome() }
+        if logWindows.isEmpty { showWelcome(nil) }
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -34,7 +34,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 window.deminiaturize(nil)
                 window.makeKeyAndOrderFront(nil)
             } else {
-                showWelcome()
+                showWelcome(nil)
             }
         }
         return true
@@ -50,7 +50,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func openFiles(_ sender: Any?) {
+        chooseLogFiles()
+    }
+
+    private func chooseLogFiles(in directory: URL? = nil) {
         let panel = NSOpenPanel()
+        if let directory { panel.directoryURL = directory }
         panel.message = "Choose one or more log files."
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -83,17 +88,36 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         welcome?.close()
     }
 
-    private func showWelcome() {
+    @objc private func showWelcome(_ sender: Any?) {
         if let welcome { welcome.makeKeyAndOrderFront(nil); return }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: MemphisWelcome.size),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "LogBop"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = NSHostingView(rootView: MemphisWelcome { [weak self] in self?.openFiles(nil) })
+        window.contentView = NSHostingView(rootView: MemphisWelcome(
+            openFiles: { [weak self] in self?.chooseLogFiles() },
+            openLocation: { [weak self] destination in self?.openLocation(destination) }
+        ))
         window.center()
         window.makeKeyAndOrderFront(nil)
         welcome = window
+    }
+
+    private func openLocation(_ destination: LogLocation.Destination) {
+        switch destination {
+        case .file(let url):
+            showLog(url)
+        case .folder(let url):
+            chooseLogFiles(in: url)
+        case .console:
+            let workspace = NSWorkspace.shared
+            if let url = workspace.urlForApplication(withBundleIdentifier: "com.apple.Console"), workspace.open(url) { return }
+            let alert = NSAlert()
+            alert.messageText = "Couldn’t open Console"
+            if let welcome { alert.beginSheetModal(for: welcome, completionHandler: nil) }
+            else { alert.runModal() }
+        }
     }
 
     private func installMenus() {
@@ -106,6 +130,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
+        let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
+        locations.keyEquivalentModifierMask = [.command, .shift]
+        locations.target = self
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = submenu("Edit", in: bar)

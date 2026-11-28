@@ -59,24 +59,35 @@ struct MemphisStripe: View {
 }
 
 struct MemphisWelcome: View {
-    static let size = CGSize(width: 600, height: 324)
+    static let size = CGSize(width: 720, height: 580)
     let openFiles: () -> Void
+    let openLocation: (LogLocation.Destination) -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            hero
+                .frame(height: 220)
+            MemphisStripe()
+            LogLocationsView(open: openLocation)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    private var hero: some View {
         HStack(spacing: 0) {
             MemphisArtwork()
                 .frame(width: 240)
                 .accessibilityHidden(true)
                 .allowsHitTesting(false)
 
-            VStack(alignment: .leading, spacing: 15) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text("LogBop")
-                    .font(.system(size: 52, weight: .black, design: .rounded))
-                    .tracking(-2.6)
+                    .font(.system(size: 48, weight: .black, design: .rounded))
+                    .tracking(-2.4)
                     .foregroundStyle(MemphisPalette.pink)
                     .accessibilityAddTraits(.isHeader)
 
-                Text("Open a log to search, inspect stack traces, and follow new entries live.")
+                Text("Search logs, inspect stack traces, and follow new entries live.")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
@@ -90,12 +101,11 @@ struct MemphisWelcome: View {
                 .tint(MemphisPalette.yellow)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .padding(.top, 7)
+                .padding(.top, 4)
             }
-            .padding(32)
+            .padding(.horizontal, 32)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
         .background(MemphisPalette.ink)
     }
 }
@@ -119,12 +129,12 @@ private struct MemphisArtwork: View {
                 }
             }
 
-            let sun = Path(ellipseIn: CGRect(x: 143, y: 26, width: 61, height: 61))
+            let sun = Path(ellipseIn: CGRect(x: 157, y: 16, width: 47, height: 47))
             context.fill(sun, with: .color(yellow))
             context.stroke(sun, with: .color(ink), lineWidth: 3)
             let upperZigzag = Path { path in
-                path.addLines([CGPoint(x: 26, y: 87), CGPoint(x: 38, y: 71), CGPoint(x: 52, y: 87),
-                               CGPoint(x: 64, y: 71), CGPoint(x: 77, y: 87)])
+                path.addLines([CGPoint(x: 26, y: 63), CGPoint(x: 38, y: 51), CGPoint(x: 52, y: 63),
+                               CGPoint(x: 64, y: 51), CGPoint(x: 77, y: 63)])
             }
             context.stroke(upperZigzag, with: .color(pink), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
 
@@ -137,13 +147,13 @@ private struct MemphisArtwork: View {
             }
 
             let wedge = Path { path in
-                path.addLines([CGPoint(x: width - 81, y: height), CGPoint(x: width, y: height - 108),
+                path.addLines([CGPoint(x: width - 81, y: height), CGPoint(x: width, y: height - 72),
                                CGPoint(x: width, y: height)])
                 path.closeSubpath()
             }
             context.fill(wedge, with: .color(yellow))
             for index in 0..<3 {
-                let dot = CGRect(x: 31 + CGFloat(index) * 18, y: height - 49, width: 7, height: 7)
+                let dot = CGRect(x: 31 + CGFloat(index) * 18, y: height - 27, width: 7, height: 7)
                 context.fill(Path(ellipseIn: dot), with: .color(ink))
             }
         }
