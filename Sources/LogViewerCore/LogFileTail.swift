@@ -1,0 +1,186 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+/// Reads an initial suffix and then follows a regular UTF-8 file by name.
+/// Call `poll()` serially on a worker to keep filesystem access off the UI actor.
+public final class LogFileTail {
+    public struct Update: Equatable, Sendable {
+        public var lines: [String]
+        public var fragment: String?
+        public var previousFragment: String?
+        public var startsNewFile: Bool
+        public var atEnd: Bool
+        public var waitingForFile: Bool
+        public var omittedOlderLines: Bool
+    }
+
+    private let path: String
+    private let historyLines: Int
+    private let historyBytes: Int
+    private let chunkSize = 64 * 1024
+    private let fragmentLimit = 64 * 1024
+    private var file: FileHandle?
+    private var identity: Identity?
+    private var offset: UInt64 = 0
+    private var anchor = Data()
+    private var fragment = Data()
+    private var clippedFragment = false
+    private var skipLeadingFragment = false
+
+    private struct Identity: Equatable {
+        var device: dev_t
+        var inode: ino_t
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+        }
+    }
+
+    public init(url: URL, historyLines: Int = 40_000, historyBytes: Int = 8 * 1024 * 1024) {
+        path = url.path
+        self.historyLines = max(1, historyLines)
+        self.historyBytes = max(1, historyBytes)
+    }
+
+    public func poll() throws -> Update {
+        var update = Update(lines: [], fragment: nil, previousFragment: nil, startsNewFile: false, atEnd: true,
+                            waitingForFile: false, omittedOlderLines: false)
+        var pathInfo = stat()
+        if stat(path, &pathInfo) != 0 {
+            let error = errno
+            guard error == ENOENT, let file else { throw failure(error) }
+            update.waitingForFile = true
+            try read(file, into: &update)
+            return update
+        }
+        guard pathInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
+
+        if let file, let identity {
+            if Identity(pathInfo) != identity {
+                // Drain the renamed descriptor before letting bytes from its
+                // replacement enter the parser.
+                try read(file, into: &update)
+                if !update.lines.isEmpty || !update.atEnd { return update }
+            } else if UInt64(pathInfo.st_size) >= offset, try anchorMatches(in: file) {
+                try read(file, into: &update)
+                return update
+            }
+        }
+
+        do {
+            try connect(&update)
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) && file != nil {
+            // A second rename may occur between stat and open.
+            update.waitingForFile = true
+            return update
+        }
+        if let file { try read(file, into: &update) }
+        return update
+    }
+
+    private func connect(_ update: inout Update) throws {
+        // O_NONBLOCK also prevents a substituted FIFO from blocking open()
+        // before the descriptor itself has been checked.
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw failure(errno) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw failure(errno) }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
+        let start = try historyStart(in: handle, end: UInt64(info.st_size))
+        try handle.seek(toOffset: start.offset)
+
+        if file != nil {
+            update.startsNewFile = true
+            update.previousFragment = fragmentText
+        }
+        file = handle
+        identity = Identity(info)
+        offset = start.offset
+        anchor.removeAll(keepingCapacity: true)
+        fragment.removeAll(keepingCapacity: true)
+        clippedFragment = false
+        skipLeadingFragment = start.partial
+        update.omittedOlderLines = start.offset > 0
+    }
+
+    private func historyStart(in handle: FileHandle, end: UInt64) throws -> (offset: UInt64, partial: Bool) {
+        let earliest = end - min(end, UInt64(historyBytes))
+        var cursor = end
+        var lines = 0
+        while cursor > earliest {
+            let size = Int(min(cursor - earliest, UInt64(chunkSize)))
+            cursor -= UInt64(size)
+            try handle.seek(toOffset: cursor)
+            let data = try handle.read(upToCount: size) ?? Data()
+            for index in data.indices.reversed() where data[index] == 10 {
+                let position = cursor + UInt64(index)
+                if position == end - 1 { continue }
+                lines += 1
+                if lines == historyLines { return (position + 1, false) }
+            }
+        }
+        guard earliest > 0 else { return (0, false) }
+        try handle.seek(toOffset: earliest - 1)
+        return (earliest, try handle.read(upToCount: 1)?.first != 10)
+    }
+
+    private func anchorMatches(in file: FileHandle) throws -> Bool {
+        guard !anchor.isEmpty else { return true }
+        // A short overlap detects copy-truncate even if new bytes have already
+        // grown the file past the previous offset.
+        try file.seek(toOffset: offset - UInt64(anchor.count))
+        let previous = try file.read(upToCount: anchor.count)
+        return previous == anchor
+    }
+
+    private func read(_ file: FileHandle, into update: inout Update) throws {
+        try file.seek(toOffset: offset)
+        // Bound each publication so a writer cannot create an unbounded batch.
+        for _ in 0..<8 {
+            guard let data = try file.read(upToCount: chunkSize), !data.isEmpty else {
+                update.fragment = fragmentText
+                return
+            }
+            offset += UInt64(data.count)
+            anchor = Data((anchor + data.suffix(256)).suffix(256))
+            var start = data.startIndex
+            for index in data.indices where data[index] == 10 {
+                if skipLeadingFragment {
+                    skipLeadingFragment = false
+                } else {
+                    appendFragment(data[start..<index])
+                    update.lines.append(fragmentText ?? "")
+                }
+                fragment.removeAll(keepingCapacity: true)
+                clippedFragment = false
+                start = index + 1
+            }
+            if !skipLeadingFragment { appendFragment(data[start...]) }
+        }
+        update.atEnd = false
+        update.fragment = nil
+    }
+
+    private func appendFragment(_ data: Data) {
+        let remaining = fragmentLimit - fragment.count
+        fragment.append(contentsOf: data.prefix(remaining))
+        if data.count > remaining { clippedFragment = true }
+    }
+
+    private var fragmentText: String? {
+        guard !fragment.isEmpty else { return nil }
+        let bytes = fragment.last == 13 ? fragment.dropLast() : fragment[...]
+        let text = String(decoding: bytes, as: UTF8.self)
+        return clippedFragment ? text + " … [line truncated]" : text
+    }
+
+    private func failure(_ error: Int32) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(error), userInfo: [NSFilePathErrorKey: path])
+    }
+}

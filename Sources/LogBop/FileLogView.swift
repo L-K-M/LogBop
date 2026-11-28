@@ -1,0 +1,210 @@
+import AppKit
+import LogViewerCore
+import LogViewerUI
+import SwiftUI
+
+struct FileLogView: View {
+    let session: FileLogSession
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var filter = LogFilter()
+    @State private var query = LogQuery()
+    @State private var selection: LogEntry.ID?
+    @State private var expanded: Set<LogEntry.ID> = []
+    @State private var follow = true
+    @State private var wrap = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            MemphisStripe()
+            controls
+            Divider()
+            LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
+                         follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                         expanded: $expanded, onCopy: { copy($0.fullText) },
+                         onFilterLogger: { query.logger = $0 }, onSearch: { query.text = $0 }) {
+                EmptyView()
+            }
+            .scrollContentBackground(.hidden)
+            .background(MemphisPalette.logSurface(colorScheme))
+            .overlay {
+                if filter.entries.isEmpty { emptyState }
+            }
+            if let entry = selectedEntry {
+                Divider()
+                LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
+                    Button("Copy Entry") { copy(entry.fullText) }
+                }
+                .frame(height: 190)
+                .background(MemphisPalette.panel(colorScheme))
+            }
+            Divider()
+            statusBar
+        }
+        .task { await session.read() }
+        .onChange(of: session.revision, initial: true) { _, _ in refresh() }
+        .onChange(of: query) { _, _ in refresh() }
+        .onDisappear { filter.stop() }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                LogSearchField(text: $query.text,
+                               prompt: query.isRegex ? "Regular expression" : "Search messages and stack traces",
+                               focusRequest: session.findRequest)
+                    .overlay {
+                        if !filter.regexValid {
+                            RoundedRectangle(cornerRadius: 5).stroke(.red, lineWidth: 1.5).allowsHitTesting(false)
+                        }
+                    }
+                    .help(filter.regexValid ? "Find (⌘F)" : "Invalid regular expression")
+                Toggle(isOn: $query.isRegex) { Text(".*").monospaced() }
+                    .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
+                    .help("Regular expression")
+                    .accessibilityLabel("Regular expression")
+                Toggle(isOn: $query.caseSensitive) { Text("Aa") }
+                    .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.yellow))
+                    .help("Case sensitive")
+                    .accessibilityLabel("Case sensitive")
+                Menu {
+                    Button("Copy Visible Entries") { copy(filter.entries.map(\.fullText).joined(separator: "\n")) }
+                        .disabled(filter.entries.isEmpty)
+                    Button("Save Visible Entries…", action: save)
+                        .disabled(filter.entries.isEmpty)
+                    Divider()
+                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([session.url]) }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 30)
+                .accessibilityLabel("Log actions")
+                .help("Copy, save or reveal the log")
+            }
+            HStack(spacing: 10) {
+                LogLevelFilter(levels: $query.levels, counts: session.counts)
+                TextField("Logger", text: $query.logger)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 160)
+                    .help("Filter logs with structured logger names")
+                Spacer()
+                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
+                    .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
+                    .help("Scroll to new matching entries")
+                    .accessibilityLabel("Follow new entries")
+                Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
+                    .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
+                    .help("Wrap long lines")
+                    .accessibilityLabel("Wrap long lines")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(MemphisPalette.panel(colorScheme))
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if !session.entries.isEmpty {
+            ContentUnavailableView(filter.regexValid ? "No matching entries" : "Invalid regular expression",
+                                   systemImage: "line.3.horizontal.decrease.circle",
+                                   description: Text(filter.regexValid ? "Adjust your search or filters." : "Edit the pattern to continue."))
+        } else {
+            switch session.status {
+            case .opening, .reading:
+                ProgressView("Reading log…")
+            case .failed(let message):
+                ContentUnavailableView("Couldn’t read the log", systemImage: "exclamationmark.triangle",
+                                       description: Text(message))
+            case .watching, .waitingForFile:
+                ContentUnavailableView("Waiting for log entries", systemImage: "text.alignleft")
+            }
+        }
+    }
+
+    private var statusBar: some View {
+        HStack(spacing: 10) {
+            switch session.status {
+            case .opening, .reading:
+                Label("Reading", systemImage: "hourglass")
+            case .watching:
+                Label("Watching file", systemImage: "dot.radiowaves.left.and.right")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(MemphisPalette.ink)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(MemphisPalette.aqua, in: RoundedRectangle(cornerRadius: 4))
+            case .waitingForFile:
+                Label("Waiting for file", systemImage: "clock")
+            case .failed(let message):
+                Label("Read failed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(message)
+            }
+            Text("\(filter.entries.count) of \(session.entries.count) entries")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            if session.trimmed {
+                Text("Older entries omitted").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(session.url.path)
+                .lineLimit(1)
+                .truncationMode(.head)
+                .foregroundStyle(.tertiary)
+                .help(session.url.path)
+        }
+        .font(.caption)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(MemphisPalette.panel(colorScheme))
+    }
+
+    private var selectedEntry: LogEntry? {
+        guard let selection else { return nil }
+        let entries = session.entries
+        let index = LogProjection.lowerBound(entries, id: selection)
+        return index < entries.count && entries[index].id == selection ? entries[index] : nil
+    }
+
+    private func refresh() {
+        if let selection, selectedEntry == nil { self.selection = nil; expanded.remove(selection) }
+        if let first = session.entries.first?.id { expanded = expanded.filter { $0 >= first } }
+        filter.update(session.entries, revision: session.revision, captureID: session.captureID, query: query)
+    }
+
+    private func copy(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    private func save() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = session.url.deletingPathExtension().lastPathComponent + "-filtered.log"
+        guard let window = NSApp.keyWindow else { return }
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let destination = panel.url else { return }
+            let entries = filter.entries
+            let original = session.url
+            Task {
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        let identityKey: Set<URLResourceKey> = [.fileResourceIdentifierKey]
+                        let identity = try? original.resourceValues(forKeys: identityKey).fileResourceIdentifier
+                        let destinationID = try? destination.resourceValues(forKeys: identityKey).fileResourceIdentifier
+                        guard original.resolvingSymlinksInPath() != destination.resolvingSymlinksInPath(),
+                              identity?.isEqual(destinationID) != true else { throw ExportError.sourceFile }
+                        let text = entries.map(\.fullText).joined(separator: "\n") + "\n"
+                        try Data(text.utf8).write(to: destination, options: .atomic)
+                    }.value
+                } catch {
+                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                }
+            }
+        }
+    }
+}
+
+private enum ExportError: LocalizedError {
+    case sourceFile
+
+    var errorDescription: String? { "Choose a different file for the export." }
+}

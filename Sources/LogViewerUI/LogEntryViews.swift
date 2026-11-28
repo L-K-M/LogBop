@@ -1,0 +1,212 @@
+import AppKit
+import LogViewerCore
+import SwiftUI
+
+public struct LogLevelFilter: View {
+    @Binding var levels: Set<LogLevel>
+    var counts: [LogLevel: Int]
+
+    public init(levels: Binding<Set<LogLevel>>, counts: [LogLevel: Int]) {
+        self._levels = levels
+        self.counts = counts
+    }
+
+    public var body: some View {
+        HStack(spacing: 2) {
+            ForEach(LogLevel.filterable, id: \.self) { level in
+                let active = levels.contains(level)
+                let count = counts[level, default: 0]
+                Button {
+                    if active { levels.remove(level) } else { levels.insert(level) }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(level.label.prefix(1)).font(.caption.weight(.bold))
+                            .strikethrough(!active)
+                        if let count = counts[level], count > 0 {
+                            Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(active ? level.color.opacity(0.22) : Color.clear, in: Capsule())
+                    .foregroundStyle(active ? level.color : .secondary)
+                    .overlay(Capsule().stroke(level.color.opacity(active ? 0.5 : 0.2)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(level.diagnosticAccessibilityName)
+                .accessibilityValue("\(count) \(count == 1 ? "entry" : "entries"), \(active ? "shown" : "hidden")")
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityIdentifier("log-level-" + level.label.lowercased())
+                .help("\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries")
+            }
+        }
+    }
+}
+
+public struct LogRow: View {
+    var entry: LogEntry
+    var highlight: NSRegularExpression?
+    var wrap: Bool
+    var expanded: Bool
+    var toggle: () -> Void
+
+    public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
+        self.entry = entry
+        self.highlight = highlight
+        self.wrap = wrap
+        self.expanded = expanded
+        self.toggle = toggle
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if entry.isStructured {
+                    // Fixed columns keep level, logger and message aligned from row to row.
+                    Text(entry.timeOfDay)
+                        .font(.body.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .frame(width: Self.timeColumnWidth, alignment: .leading)
+                    Text(entry.level.label)
+                        .font(.system(.caption2, design: .monospaced).weight(.bold))
+                        .foregroundStyle(entry.level.color)
+                        .frame(width: 44, alignment: .leading)
+                    // Truncate at the head: the class name is the useful end of a logger.
+                    Text(entry.shortLogger)
+                        .foregroundStyle(.teal)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .frame(width: 230, alignment: .leading)
+                        .help(entry.logger + " · [" + entry.thread + "]")
+                }
+                Text(highlighted(entry.message))
+                    .foregroundStyle(entry.level >= .warn ? entry.level.color : .primary)
+                    .lineLimit(wrap ? nil : 1)
+                    .textSelection(.enabled)
+                Spacer(minLength: 0)
+                if !entry.details.isEmpty {
+                    Button(action: toggle) {
+                        Label("\(entry.details.count)", systemImage: expanded ? "chevron.down" : "chevron.right")
+                            .font(.caption)
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(entry.details.count) \(entry.details.count == 1 ? "line" : "lines")")
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("log-stack-trace-\(entry.id)")
+                    .help(entry.rootCause ?? "Stack trace")
+                }
+            }
+            if expanded {
+                Text(highlighted(entry.details.prefix(120).joined(separator: "\n")))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .padding(.leading, 24)
+            }
+        }
+        .padding(.vertical, 1)
+    }
+
+    /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
+    static let timeColumnWidth: CGFloat = {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+        return ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: font]).width) + 2
+    }()
+
+    private func highlighted(_ text: String) -> AttributedString {
+        var attributed = AttributedString(text)
+        guard let highlight else { return attributed }
+        let range = NSRange(text.startIndex..., in: text)
+        for match in highlight.matches(in: text, range: range).prefix(50) {
+            guard let swiftRange = Range(match.range, in: text),
+                  let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
+                  let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { continue }
+            attributed[lower..<upper].backgroundColor = .yellow.opacity(0.45)
+            attributed[lower..<upper].foregroundColor = .primary
+        }
+        return attributed
+    }
+}
+
+public struct LogEntryInspector<CopyAction: View>: View {
+    var entry: LogEntry
+    @Binding var query: LogQuery
+    var onClose: () -> Void
+    var copyAction: CopyAction
+
+    public init(entry: LogEntry, query: Binding<LogQuery>, onClose: @escaping () -> Void,
+                @ViewBuilder copyAction: () -> CopyAction) {
+        self.entry = entry
+        self._query = query
+        self.onClose = onClose
+        self.copyAction = copyAction()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(entry.level.label).font(.caption.weight(.bold)).foregroundStyle(entry.level.color)
+                Text(entry.timestamp).font(.caption.monospaced())
+                Text("[\(entry.thread)]").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                if !entry.logger.isEmpty {
+                    Text(entry.logger)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.teal)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(entry.logger)
+                }
+                Spacer()
+                Button("Filter Logger") { query.logger = entry.logger }
+                copyAction
+                Button(action: onClose) { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help("Close entry details")
+                    .accessibilityLabel("Close entry details")
+            }
+            .controlSize(.small)
+            if let cause = entry.rootCause {
+                Label("Root cause: \(cause)", systemImage: "scope")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+            }
+            ScrollView {
+                Text(entry.fullText)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(10)
+    }
+}
+
+private extension LogLevel {
+    var diagnosticAccessibilityName: String {
+        switch self {
+        case .error: return "Error"
+        case .warn: return "Warning"
+        case .info: return "Information"
+        case .debug: return "Debug"
+        case .trace: return "Trace"
+        case .unknown: return "Unknown"
+        }
+    }
+}
+
+extension LogLevel {
+    var color: Color {
+        switch self {
+        case .error: return .red
+        case .warn: return .orange
+        case .info: return .blue
+        case .debug: return .purple
+        case .trace: return .gray
+        case .unknown: return .secondary
+        }
+    }
+}

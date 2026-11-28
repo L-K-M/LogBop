@@ -1,0 +1,349 @@
+import Foundation
+
+public enum LogLevel: Int, CaseIterable, Comparable, Sendable, Codable {
+    case trace, debug, info, warn, error, unknown
+
+    public static func < (lhs: LogLevel, rhs: LogLevel) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    public init(token: Substring) {
+        switch token.uppercased() {
+        case "TRACE": self = .trace
+        case "DEBUG": self = .debug
+        case "INFO": self = .info
+        case "WARN", "WARNING": self = .warn
+        case "ERROR", "FATAL", "SEVERE": self = .error
+        default: self = .unknown
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .trace: return "TRACE"
+        case .debug: return "DEBUG"
+        case .info: return "INFO"
+        case .warn: return "WARN"
+        case .error: return "ERROR"
+        case .unknown: return "—"
+        }
+    }
+
+    public static let filterable: [LogLevel] = [.error, .warn, .info, .debug, .trace]
+}
+
+/// One logical log entry: a header line plus continuation lines (stack traces).
+public struct LogEntry: Identifiable, Equatable, Sendable {
+    public let id: Int
+    /// The timestamp exactly as logged, e.g. "09.10.2026 14:23:45.123".
+    public var timestamp: String
+    public var level: LogLevel
+    public var thread: String
+    public var logger: String
+    public var message: String
+    public var details: [String]
+    /// True when the timestamp, thread and logger have been parsed.
+    public var isStructured: Bool
+    private var originalHeader: String?
+
+    public init(id: Int, timestamp: String = "", level: LogLevel = .unknown, thread: String = "", logger: String = "",
+                message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil) {
+        self.id = id
+        self.timestamp = timestamp
+        self.level = level
+        self.thread = thread
+        self.logger = logger
+        self.message = message
+        self.details = details
+        self.isStructured = isStructured
+        self.originalHeader = originalHeader
+    }
+
+    /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
+    public var shortLogger: String {
+        let parts = logger.split(separator: ".")
+        guard parts.count > 2 else { return logger }
+        return parts.dropLast().map { String($0.prefix(1)) }.joined(separator: ".") + "." + parts.last!
+    }
+
+    /// Time of day part of the timestamp ("14:23:45.123").
+    public var timeOfDay: String {
+        timestamp.count >= 23 ? String(timestamp.suffix(12)) : timestamp
+    }
+
+    public var fullText: String {
+        ([headerLine] + details).joined(separator: "\n")
+    }
+
+    public var headerLine: String {
+        originalHeader ?? (isStructured ? "\(timestamp) *\(level.label)* [\(thread)] \(logger) \(message)" : message)
+    }
+
+    fileprivate var retainedTextBytes: Int {
+        let header = timestamp.utf8.count + thread.utf8.count + logger.utf8.count + message.utf8.count
+            + (originalHeader?.utf8.count ?? 0)
+        return details.reduce(header) { $0 + $1.utf8.count }
+    }
+
+    /// The exception class and message of the deepest "Caused by", if any.
+    public var rootCause: String? {
+        if let cause = details.last(where: { $0.hasPrefix("Caused by: ") }) {
+            return String(cause.dropFirst("Caused by: ".count))
+        }
+        return details.first { !$0.hasPrefix("\t") && !$0.hasPrefix(" ") && $0.contains("Exception") }
+    }
+
+    public var hasStackTrace: Bool { details.contains { $0.hasPrefix("\tat ") || $0.hasPrefix("    at ") } }
+
+    /// Parses the logged timestamp in the container's time zone.
+    public func date(in timeZone: TimeZone = TimeZone(identifier: "Europe/Zurich") ?? .current) -> Date? {
+        LogTimestamp.parse(timestamp, timeZone: timeZone)
+    }
+
+    public func matches(_ query: LogQuery) -> Bool { query.matches(self) }
+}
+
+/// AEM's logback layout: `dd.MM.yyyy HH:mm:ss.SSS *LEVEL* [thread] logger message`.
+/// Thread names can contain brackets (`[127.0.0.1 [1696851234567] GET /x HTTP/1.1]`).
+public enum AEMLogLine {
+    public struct Header: Equatable {
+        public var timestamp: String
+        public var level: LogLevel
+        public var thread: String
+        public var logger: String
+        public var message: String
+    }
+
+    public static func parse(_ line: String) -> Header? {
+        let bytes = Array(line.utf8)
+        guard bytes.count >= 27, isTimestamp(bytes), bytes[23] == 32, bytes[24] == 42 else { return nil }
+        var index = 25
+        while index < bytes.count && bytes[index] != 42 { index += 1 }
+        guard index < bytes.count, index - 25 <= 8 else { return nil }
+        let level = LogLevel(token: Substring(decoding: bytes[25..<index], as: UTF8.self))
+        index += 1
+        guard index + 1 < bytes.count, bytes[index] == 32, bytes[index + 1] == 91 else { return nil }
+        index += 2
+        let threadStart = index
+        var depth = 1
+        while index < bytes.count {
+            if bytes[index] == 91 { depth += 1 }
+            if bytes[index] == 93 { depth -= 1; if depth == 0 { break } }
+            index += 1
+        }
+        guard depth == 0 else { return nil }
+        let thread = String(decoding: bytes[threadStart..<index], as: UTF8.self)
+        index += 1
+        if index < bytes.count && bytes[index] == 32 { index += 1 }
+        let loggerStart = index
+        while index < bytes.count && bytes[index] != 32 { index += 1 }
+        let logger = String(decoding: bytes[loggerStart..<index], as: UTF8.self)
+        let message = index < bytes.count ? String(decoding: bytes[(index + 1)...], as: UTF8.self) : ""
+        return Header(timestamp: String(decoding: bytes[0..<23], as: UTF8.self), level: level,
+                      thread: thread, logger: logger, message: message)
+    }
+
+    static func isTimestamp(_ bytes: [UInt8]) -> Bool {
+        // dd.MM.yyyy HH:mm:ss.SSS
+        let separators: [Int: UInt8] = [2: 46, 5: 46, 10: 32, 13: 58, 16: 58, 19: 46]
+        for position in 0..<23 {
+            if let separator = separators[position] {
+                if bytes[position] != separator { return false }
+            } else if !(48...57).contains(bytes[position]) {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+public enum LogTimestamp {
+    /// Fast civil-date conversion for "dd.MM.yyyy HH:mm:ss.SSS".
+    public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
+        let digits = text.utf8.map { Int($0) - 48 }
+        guard digits.count >= 19 else { return nil }
+        func number(_ start: Int, _ length: Int) -> Int {
+            (start..<(start + length)).reduce(0) { $0 * 10 + digits[$1] }
+        }
+        let day = number(0, 2), month = number(3, 2), year = number(6, 4)
+        let hour = number(11, 2), minute = number(14, 2), second = number(17, 2)
+        let millis = digits.count >= 23 ? number(20, 3) : 0
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+        // Days from civil (Howard Hinnant's algorithm).
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let mp = (month + 9) % 12
+        let doy = (153 * mp + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146097 + doe - 719468
+        let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
+        let guess = Date(timeIntervalSince1970: local)
+        let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
+        return Date(timeIntervalSince1970: local - Double(offset))
+    }
+}
+
+/// Accumulates raw lines into entries, attaching continuation lines.
+///
+/// An entry is "finalized" when the next header arrives (or on `flush`),
+/// which is when its stack trace is complete enough to analyse.
+public struct LogAccumulator: Sendable {
+    public enum Format: Sendable {
+        /// AEM headers, with all following lines attached until the next header or flush.
+        case aem
+        /// AEM headers, common plain-text level prefixes, and recognizable stack frames.
+        case automatic
+    }
+
+    public private(set) var entries: [LogEntry] = []
+    public private(set) var nextID = 0
+    public var maximumEntries: Int
+    /// Number of entries dropped from the front to respect `maximumEntries`.
+    public private(set) var droppedCount = 0
+    private var lastFinalizedID = -1
+    private let maximumDetailLines = 400
+    private let format: Format
+    private let maximumTextBytes: Int?
+    private var retainedTextBytes = 0
+
+    public init(maximumEntries: Int = 40_000, format: Format = .aem, maximumTextBytes: Int? = nil) {
+        self.maximumEntries = max(1, maximumEntries)
+        self.format = format
+        self.maximumTextBytes = maximumTextBytes.map { max(1, $0) }
+    }
+
+    /// Appends lines; returns entries that became final.
+    @discardableResult
+    public mutating func append(lines: [String]) -> [LogEntry] {
+        var finalized: [LogEntry] = []
+        for line in lines {
+            if let header = AEMLogLine.parse(line) {
+                if let last = flush() { finalized.append(last) }
+                add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
+                             logger: header.logger, message: header.message, isStructured: true,
+                             originalHeader: format == .automatic ? line : nil))
+            } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
+                      format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
+                if entries[last].details.count < maximumDetailLines {
+                    entries[last].details.append(line)
+                    if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
+                }
+            } else if !line.isEmpty {
+                if let last = flush() { finalized.append(last) }
+                let prefixedLevel = format == .automatic ? Self.prefixedLevel(line) : .unknown
+                let entry = LogEntry(id: nextID, level: prefixedLevel == .unknown ? Self.guessLevel(line) : prefixedLevel,
+                                     message: line)
+                add(entry)
+                if prefixedLevel == .unknown, let last = flush() { finalized.append(last) }
+            }
+        }
+        trim()
+        return finalized
+    }
+
+    /// Finalizes the last entry (call when the stream is idle).
+    public mutating func flush() -> LogEntry? {
+        guard let last = entries.last, last.id > lastFinalizedID else { return nil }
+        lastFinalizedID = last.id
+        return last
+    }
+
+    public mutating func removeAll() {
+        droppedCount += entries.count
+        entries.removeAll()
+        retainedTextBytes = 0
+    }
+
+    private mutating func add(_ entry: LogEntry) {
+        entries.append(entry)
+        nextID += 1
+        if maximumTextBytes != nil { retainedTextBytes += entry.retainedTextBytes }
+    }
+
+    private mutating func trim() {
+        // Trim in chunks so appending stays amortized O(1).
+        let limit = max(1, maximumEntries)
+        let excess = entries.count - limit
+        var drop = excess > limit / 10 ? excess : 0
+        if let maximumTextBytes {
+            for entry in entries.prefix(drop) { retainedTextBytes -= entry.retainedTextBytes }
+            if retainedTextBytes > maximumTextBytes {
+                let target = maximumTextBytes - maximumTextBytes / 10
+                while retainedTextBytes > target && drop < entries.count {
+                    retainedTextBytes -= entries[drop].retainedTextBytes
+                    drop += 1
+                }
+            }
+        }
+        if drop > 0 {
+            entries.removeFirst(drop)
+            droppedCount += drop
+        }
+    }
+
+    static func guessLevel(_ line: String) -> LogLevel {
+        if line.contains("ERROR") || line.contains("Exception") || line.hasPrefix("Error") { return .error }
+        if line.contains("WARN") { return .warn }
+        return .unknown
+    }
+
+    private static let levelPrefix = try! NSRegularExpression(
+        pattern: #"^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE)\b"#)
+
+    private static func prefixedLevel(_ line: String) -> LogLevel {
+        guard let match = levelPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let range = Range(match.range(at: 1), in: line) else { return .unknown }
+        return LogLevel(token: line[range])
+    }
+
+    private static func isContinuation(_ line: String) -> Bool {
+        let text = line.drop(while: { $0 == " " || $0 == "\t" })
+        return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
+            || (text.startIndex != line.startIndex && (text.hasPrefix("at ") || text.hasPrefix("... ")))
+            || (text.split(separator: ":", maxSplits: 1).first?.hasSuffix("Exception") == true)
+    }
+}
+
+/// Filtering of log entries in the viewer.
+public struct LogQuery: Equatable, Sendable {
+    public var text = ""
+    public var isRegex = false
+    public var caseSensitive = false
+    public var levels: Set<LogLevel> = Set(LogLevel.allCases)
+    public var logger = ""
+    public var includeDetails = true
+
+    public init(text: String = "", isRegex: Bool = false, levels: Set<LogLevel> = Set(LogLevel.allCases), logger: String = "") {
+        self.text = text
+        self.isRegex = isRegex
+        self.levels = levels
+        self.logger = logger
+    }
+
+    public var isEmpty: Bool { text.isEmpty && logger.isEmpty && levels.count == LogLevel.allCases.count }
+
+    /// Compiled matcher; nil when the regex is invalid.
+    public var regex: NSRegularExpression? {
+        guard !text.isEmpty else { return nil }
+        let pattern = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
+        return try? NSRegularExpression(pattern: pattern, options: caseSensitive ? [] : [.caseInsensitive])
+    }
+
+    public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
+
+    public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
+        if !levels.contains(entry.level) { return false }
+        if !logger.isEmpty && !entry.logger.localizedCaseInsensitiveContains(logger) { return false }
+        guard !text.isEmpty else { return true }
+        if !isRegex {
+            let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
+            if entry.message.range(of: text, options: options) != nil || entry.thread.range(of: text, options: options) != nil
+                || entry.logger.range(of: text, options: options) != nil { return true }
+            return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
+        }
+        guard let regex = compiled ?? self.regex else { return false }
+        func test(_ value: String) -> Bool {
+            regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+        }
+        return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+    }
+}

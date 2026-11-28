@@ -1,0 +1,37 @@
+# LogBop
+
+LogBop is a native macOS app for opening and following local UTF-8 log files.
+
+## Build and open
+
+Use macOS 14 or later with Xcode or the Swift command line tools (Swift 5.9 or later). From this directory, run:
+
+```sh
+Support/build-app.sh
+open -a "$PWD/dist/LogBop.app" /path/to/example.log
+```
+
+The script builds an ad-hoc signed app for this Mac's architecture. You can also launch the app and choose **File → Open…** to open several files, each in its own window.
+
+Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
+
+The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked.
+
+## Swift package
+
+- `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery` and `LogProjection` for parsing and searching captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
+- `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced.
+- `LogBop` builds the standalone app.
+
+Run `swift test` here for automatic parsing, history limits, appends, rotation and truncation tests.
+
+## App icon
+
+The built-in ImageGen tool created [the icon source](Support/LogBopIcon.png). The build script uses that PNG to generate the macOS icon sizes.
+
+<details>
+<summary>ImageGen prompt</summary>
+
+> Create an original production macOS Dock app icon for LogBop, a native live log viewer. Square 1024×1024 with genuinely transparent pixels around one centered rounded-square macOS tile. The tile occupies ~82% of the canvas with equal margins and a subtle close-in shadow. Bold late-1980s Memphis graphic design, crisp flat cut-paper geometry, punchy electric magenta (#ff48a5), bright aqua (#45e3dd), lemon yellow (#ffde59), and deep ink plum (#24163e). A single iconic dark-purple terminal/log panel centered on the tile shows three thick short horizontal log strokes and one bright quarter-note-like play/stream accent, recognizable at 16px. Color blocking, a sparse checker patch and two playful geometric marks at the corners, generously spaced. Strong silhouette and clear hierarchy, precise professional app icon. Use abstract lines and geometric symbols only, zero letters or words. No wood, bark, tree rings, records, portraits, realism, scene, or device mockup.
+
+</details>
