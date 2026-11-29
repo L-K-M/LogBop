@@ -12,6 +12,7 @@ struct FileLogView: View {
     @State private var expanded: Set<LogEntry.ID> = []
     @State private var follow = true
     @State private var wrap = true
+    @State private var copyEntriesTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,7 +84,7 @@ struct FileLogView: View {
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
-                        copy(filter.entries.map(\.fullText).joined(separator: "\n"))
+                        copyVisibleEntries()
                     }
                         .disabled(!canExport)
                     Button("Save Visible Entries…", action: save)
@@ -215,6 +216,22 @@ struct FileLogView: View {
         pasteboard.setString(text, forType: .string)
     }
 
+    private func copyVisibleEntries() {
+        let entries = filter.entries
+        let previous = copyEntriesTask
+        copyEntriesTask = Task {
+            await previous?.value
+            let text = await Task.detached(priority: .userInitiated) {
+                entries.map(\.fullText).joined(separator: "\n")
+            }.value
+            await MainActor.run {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(text, forType: .string)
+            }
+        }
+    }
+
     private var canExport: Bool {
         !filter.entries.isEmpty && filter.isApplied(query, captureID: session.captureID)
     }
@@ -240,7 +257,9 @@ struct FileLogView: View {
                         try Data(text.utf8).write(to: destination, options: .atomic)
                     }.value
                 } catch {
-                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                    await MainActor.run {
+                        NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                    }
                 }
             }
         }
