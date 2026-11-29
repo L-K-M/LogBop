@@ -40,6 +40,8 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     public var logger: String
     public var message: String
     public var details: [String]
+    /// Number of continuation lines beyond the retained details.
+    public internal(set) var omittedDetailCount = 0
     /// True when the timestamp, thread and logger have been parsed.
     public var isStructured: Bool
     private var originalHeader: String?
@@ -83,15 +85,34 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         return details.reduce(header) { $0 + $1.utf8.count }
     }
 
-    /// The exception class and message of the deepest "Caused by", if any.
+    /// The deepest cause in the primary exception chain, if available.
     public var rootCause: String? {
-        if let cause = details.last(where: { $0.hasPrefix("Caused by: ") }) {
-            return String(cause.dropFirst("Caused by: ".count))
+        let prefix = "Caused by: "
+        var cause: Substring?
+        var leastIndentation = Int.max
+        for line in details.reversed() {
+            let text = Self.traceText(line)
+            guard text.hasPrefix(prefix) else { continue }
+            let indentation = line.distance(from: line.startIndex, to: text.startIndex)
+            guard indentation < leastIndentation else { continue }
+            cause = text.dropFirst(prefix.count)
+            leastIndentation = indentation
+            if indentation == 0 { break }
         }
+        if let cause { return String(cause) }
         return details.first { !$0.hasPrefix("\t") && !$0.hasPrefix(" ") && $0.contains("Exception") }
     }
 
-    public var hasStackTrace: Bool { details.contains { $0.hasPrefix("\tat ") || $0.hasPrefix("    at ") } }
+    public var hasStackTrace: Bool { details.contains(where: Self.isTraceFrame) }
+
+    fileprivate static func traceText(_ line: String) -> Substring {
+        line.drop(while: { $0 == " " || $0 == "\t" })
+    }
+
+    fileprivate static func isTraceFrame(_ line: String) -> Bool {
+        let text = traceText(line)
+        return text.startIndex != line.startIndex && text.hasPrefix("at ")
+    }
 
     /// Parses the logged timestamp in the container's time zone.
     public func date(in timeZone: TimeZone = TimeZone(identifier: "Europe/Zurich") ?? .current) -> Date? {
@@ -226,6 +247,8 @@ public struct LogAccumulator: Sendable {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
+                } else {
+                    entries[last].omittedDetailCount += 1
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
@@ -296,9 +319,9 @@ public struct LogAccumulator: Sendable {
     }
 
     private static func isContinuation(_ line: String) -> Bool {
-        let text = line.drop(while: { $0 == " " || $0 == "\t" })
+        let text = LogEntry.traceText(line)
         return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
-            || (text.startIndex != line.startIndex && (text.hasPrefix("at ") || text.hasPrefix("... ")))
+            || LogEntry.isTraceFrame(line) || (text.startIndex != line.startIndex && text.hasPrefix("... "))
             || (text.split(separator: ":", maxSplits: 1).first?.hasSuffix("Exception") == true)
     }
 }

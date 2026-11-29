@@ -99,11 +99,22 @@ public struct LogRow: View {
                 }
             }
             if expanded {
-                Text(highlighted(entry.details.prefix(120).joined(separator: "\n")))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .padding(.leading, 24)
+                let preview = entry.details.prefix(120)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(highlighted(preview.joined(separator: "\n")))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    if preview.count < entry.details.count {
+                        Text("Showing \(preview.count) of \(entry.details.count) retained lines. Select the entry to see all retained lines.")
+                            .font(.caption)
+                    }
+                    if entry.omittedDetailCount > 0 {
+                        Text("\(entry.omittedDetailCount) additional lines exceeded the retention limit.")
+                            .font(.caption)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .padding(.leading, 24)
             }
         }
         .padding(.vertical, 1)
@@ -175,10 +186,17 @@ public struct LogEntryInspector<CopyAction: View>: View {
                     .textSelection(.enabled)
             }
             ScrollView {
-                Text(entry.fullText)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(entry.fullText)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    if entry.omittedDetailCount > 0 {
+                        Text("\(entry.omittedDetailCount) additional lines exceeded the retention limit.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(10)
