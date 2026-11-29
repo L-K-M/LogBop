@@ -171,7 +171,10 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .help(entry.logger)
                 }
                 Spacer()
-                Button("Filter Logger") { query.logger = entry.logger }
+                Button("Filter Logger") {
+                    query.logger = entry.logger
+                    query.loggerIsExact = !entry.logger.isEmpty
+                }
                 copyAction
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)

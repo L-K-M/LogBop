@@ -21,7 +21,14 @@ struct FileLogView: View {
             LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                          follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
                          expanded: $expanded, onCopy: { copy($0.fullText) },
-                         onFilterLogger: { query.logger = $0 }, onSearch: { query.text = $0 }) {
+                         onFilterLogger: {
+                             guard !$0.isEmpty else { return }
+                             query.logger = $0
+                             query.loggerIsExact = true
+                         }, onSearch: {
+                             query.text = $0
+                             query.isRegex = false
+                         }) {
                 EmptyView()
             }
             .scrollContentBackground(.hidden)
@@ -83,10 +90,24 @@ struct FileLogView: View {
             }
             HStack(spacing: 10) {
                 LogLevelFilter(levels: $query.levels, counts: session.counts)
-                TextField("Logger", text: $query.logger)
+                TextField("Logger", text: Binding(get: { query.logger }, set: {
+                    guard $0 != query.logger else { return }
+                    query.logger = $0
+                    query.loggerIsExact = false
+                }))
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 160)
                     .help("Filter logs with structured logger names")
+                if query.loggerIsExact {
+                    Button {
+                        query.loggerIsExact = false
+                    } label: {
+                        Image(systemName: "equal.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Exact logger filter")
+                    .help("Exact logger filter. Click to match part of the logger name.")
+                }
                 Spacer()
                 Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
