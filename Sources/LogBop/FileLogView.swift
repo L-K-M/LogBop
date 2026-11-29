@@ -5,13 +5,19 @@ import SwiftUI
 
 struct FileLogView: View {
     let session: FileLogSession
+    let viewState: LogViewState
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
     @State private var selection: LogEntry.ID?
     @State private var expanded: Set<LogEntry.ID> = []
-    @State private var follow = true
-    @State private var wrap = true
+    private var follow: Bool { viewState.follow }
+    private var wrap: Bool { viewState.wrap }
+
+    init(session: FileLogSession, viewState: LogViewState? = nil) {
+        self.session = session
+        self.viewState = viewState ?? LogViewState()
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,12 +42,14 @@ struct FileLogView: View {
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
+        .onChange(of: viewState.jumpRequest) { _, _ in refresh() }
         .onDisappear { filter.stop() }
     }
 
     private var entriesView: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                     follow: follow, wrap: wrap, textScale: viewState.textScale,
+                     selectedEntry: selectedEntry, selection: $selection,
                      expanded: $expanded, onCopy: { copy($0.fullText) },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }
@@ -61,6 +69,30 @@ struct FileLogView: View {
         .background(MemphisPalette.logSurface(colorScheme))
         .overlay {
             if filter.entries.isEmpty { emptyState }
+        }
+        .overlay(alignment: .bottomTrailing) { missedEntriesPill }
+    }
+
+    /// Once following is off, the newest entries keep arriving. Without a count
+    /// there is no way to tell how far behind the viewport is, and no way back
+    /// except re-enabling the toggle.
+    @ViewBuilder private var missedEntriesPill: some View {
+        let missed = viewState.missedCount(tailID: session.entries.last?.id)
+        if !follow, missed > 0 {
+            Button {
+                viewState.jumpToLatest()
+            } label: {
+                Label("\(missed) new \(missed == 1 ? "entry" : "entries")", systemImage: "arrow.down.to.line")
+                    .font(.callout.weight(.semibold))
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(MemphisPalette.aqua)
+            .controlSize(.large)
+            .padding(.trailing, 18)
+            .padding(.bottom, 16)
+            .accessibilityIdentifier("log-jump-to-latest")
+            .help("Jump to the newest entry (⌘↓)")
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 
@@ -124,13 +156,17 @@ struct FileLogView: View {
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
                 Spacer()
-                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
+                Toggle(isOn: Binding(get: { viewState.follow }, set: { viewState.setFollow($0, tailID: session.entries.last?.id) })) {
+                    Image(systemName: "arrow.down.to.line")
+                }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
-                    .help("Scroll to new matching entries")
+                    .help("Scroll to new matching entries (⌥⌘F)")
                     .accessibilityLabel("Follow new entries")
-                Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
+                Toggle(isOn: Binding(get: { viewState.wrap }, set: { viewState.wrap = $0 })) {
+                    Image(systemName: "text.word.spacing")
+                }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
-                    .help("Wrap long lines")
+                    .help("Wrap long lines (⌥⌘W)")
                     .accessibilityLabel("Wrap long lines")
             }
         }

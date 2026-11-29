@@ -8,6 +8,8 @@ public struct LogEntryList<TailMarker: View>: View {
     let highlight: NSRegularExpression?
     let follow: Bool
     let wrap: Bool
+    /// Multiplier on the system text style for the rows.
+    let textScale: CGFloat
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
     @Binding var selection: LogEntry.ID?
@@ -17,8 +19,13 @@ public struct LogEntryList<TailMarker: View>: View {
     let onSearch: (String) -> Void
     let tailMarker: () -> TailMarker
 
+    /// Set when the displayed rows contain at least one structured entry, so
+    /// plain rows reserve the same columns instead of starting at the inset.
+    var showsColumns: Bool { entries.contains(where: \.isStructured) }
+
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
-                follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
+                follow: Bool, wrap: Bool, textScale: CGFloat = 1, selectedEntry: LogEntry?,
+                diagnostics: LogFollowDiagnostics? = nil,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
                 onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
@@ -27,6 +34,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.highlight = highlight
         self.follow = follow
         self.wrap = wrap
+        self.textScale = textScale
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
         self._selection = selection
@@ -49,7 +57,7 @@ public struct LogEntryList<TailMarker: View>: View {
         return ScrollViewReader { proxy in
             List(entries, selection: $selection) { entry in
                 LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                       loggerWidth: loggerWidth) {
+                       loggerWidth: loggerWidth, showsColumns: showsColumns, textScale: textScale) {
                     if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
                 }
                 .overlay(alignment: .bottomLeading) {

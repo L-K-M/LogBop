@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum MemphisPalette {
     static let ink = Color(red: 0.14, green: 0.09, blue: 0.24)
@@ -63,6 +64,12 @@ struct MemphisWelcome: View {
     let openFiles: () -> Void
     let openLocation: (LogLocation.Destination) -> Void
 
+    /// Files dropped anywhere on the welcome window.
+    var openDropped: ([URL]) -> Void = { _ in }
+
+    /// True while a drag containing at least one file is over the window.
+    @State private var isDropTargeted = false
+
     var body: some View {
         VStack(spacing: 0) {
             hero
@@ -71,6 +78,21 @@ struct MemphisWelcome: View {
             LogLocationsView(open: openLocation)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            let urls = DroppedFiles.urls(from: providers)
+            guard !urls.isEmpty else { return false }
+            openDropped(urls.filter { $0.isFileURL })
+            return true
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(MemphisPalette.aqua, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityLabel(isDropTargeted ? "Drop log files to open them" : "LogBop")
     }
 
     private var hero: some View {
@@ -157,5 +179,34 @@ private struct MemphisArtwork: View {
                 context.fill(Path(ellipseIn: dot), with: .color(ink))
             }
         }
+    }
+}
+
+/// Reads file URLs out of a SwiftUI drop. `NSItemProvider` only offers a
+/// completion-handler read, and a drop is user-initiated and local, so a short
+/// blocking read keeps the call site synchronous.
+private enum DroppedFiles {
+    static func urls(from providers: [NSItemProvider]) -> [URL] {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in providers {
+            group.enter()
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                defer { group.leave() }
+                               let url = item as? URL ?? (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) }
+                if let url { lock.with { urls.append(url) } }
+            }
+        }
+        // The drag is already on screen, so providers resolve quickly.
+        _ = group.wait(timeout: .now() + .seconds(2))
+        return urls
+    }
+}
+
+private extension NSLock {
+    func with<T>(_ body: () -> T) -> T {
+        lock(); defer { unlock() }
+        return body()
     }
 }

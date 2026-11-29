@@ -71,17 +71,28 @@ public struct LogRow: View {
     var toggle: () -> Void
     var loggerWidth: CGFloat
 
+    /// When the displayed rows mix plain and structured entries, every row
+    /// reserves the same three columns so the message has one left edge.
+    var showsColumns: Bool
+
+    /// Multiplier on the system text style, so the reader can make the log
+    /// denser or roomier without giving up Dynamic Type.
+    var textScale: CGFloat
+
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
         self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, toggle: toggle)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, toggle: @escaping () -> Void) {
+         loggerWidth: CGFloat, showsColumns: Bool = true, textScale: CGFloat = 1,
+         toggle: @escaping () -> Void) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
+        self.showsColumns = showsColumns
+        self.textScale = textScale
         self.toggle = toggle
     }
 
@@ -94,7 +105,7 @@ public struct LogRow: View {
                         .font(.body.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .frame(width: Self.timeColumnWidth, alignment: .leading)
+                        .frame(width: Self.timeColumnWidth(scale: textScale), alignment: .leading)
                     severity
                         .frame(width: 47, alignment: .leading)
                     // Truncate at the head: the class name is the useful end of a logger.
@@ -104,18 +115,19 @@ public struct LogRow: View {
                         .truncationMode(.head)
                         .frame(width: loggerWidth, alignment: .leading)
                         .help(entry.logger + " · [" + entry.thread + "]")
+                } else if showsColumns {
+                    // Reserve the same three columns. Without this a mixed file
+                    // puts plain rows at the list's left inset and structured
+                    // rows ~150 pt further right, so the eye re-anchors on every
+                    // other line.
+                    Color.clear.frame(width: Self.timeColumnWidth(scale: textScale))
+                    levelMark.frame(width: 47, alignment: .leading)
+                    Color.clear.frame(width: loggerWidth)
                 } else if entry.level != .unknown {
-                    if differentiateWithoutColor {
-                        severity
-                    } else {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(entry.level.color)
-                            .frame(width: 3, height: 12)
-                            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
-                    }
+                    levelMark
                 }
                 Text(highlighted(entry.message))
-                    .font(.system(.callout, design: .monospaced))
+                    .font(Self.messageFont(scale: textScale))
                     .lineLimit(wrap ? nil : 1)
                     .textSelection(.enabled)
                     .layoutPriority(1)
@@ -166,11 +178,34 @@ public struct LogRow: View {
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
+    /// The compact level indicator for rows without parsed metadata: the chip
+    /// for readers who asked not to rely on colour, a short bar otherwise.
+    @ViewBuilder private var levelMark: some View {
+        if entry.level == .unknown {
+            Color.clear.frame(width: 3, height: 12)
+        } else if differentiateWithoutColor {
+            severity
+        } else {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(entry.level.color)
+                .frame(width: 3, height: 12)
+                .accessibilityLabel(entry.level.diagnosticAccessibilityName)
+        }
+    }
+
+    /// Row message type. A scale on top of the system text style keeps Dynamic
+    /// Type working while letting the reader choose the density.
+    static func messageFont(scale: CGFloat) -> Font {
+        .system(size: NSFont.preferredFont(forTextStyle: .callout).pointSize * scale, design: .monospaced)
+    }
+
     /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
-    static let timeColumnWidth: CGFloat = {
+    static func timeColumnWidth(scale: CGFloat = 1) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
-        return ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: font]).width) + 2
-    }()
+        let measured = NSFont.monospacedDigitSystemFont(
+            ofSize: font.pointSize * scale, weight: .regular)
+        return ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: measured]).width) + 2
+    }
 
     private func highlighted(_ text: String) -> AttributedString {
         var attributed = AttributedString(text)

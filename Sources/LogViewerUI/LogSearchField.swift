@@ -58,7 +58,7 @@ public struct LogSearchField: NSViewRepresentable {
     }
 
     @MainActor
-    public final class Coordinator: NSObject, NSSearchFieldDelegate {
+    public final class Coordinator: NSObject, NSSearchFieldDelegate, NSControlTextEditingDelegate {
         var parent: LogSearchField
         var focusRequest: Int
 
@@ -73,13 +73,15 @@ public struct LogSearchField: NSViewRepresentable {
 
         /// Escape clears the field, and a second Escape releases keyboard
         /// focus — the behaviour every NSSearchField on macOS has.
-        public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) {
-            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return }
+        @objc(control:textView:doCommandBySelector:)
+        public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
             if parent.text.isEmpty {
                 control.window?.makeFirstResponder(nil)
             } else {
                 parent.text = ""
             }
+            return true
         }
 
         public func controlTextDidChange(_ notification: Notification) {
