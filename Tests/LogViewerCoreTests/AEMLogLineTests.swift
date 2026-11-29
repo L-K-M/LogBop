@@ -25,4 +25,20 @@ final class AEMLogLineTests: XCTestCase {
         let boundedLevel = try XCTUnwrap(AEMLogLine.parse("09.10.2026 14:23:45.123 *WARNINGX* [main] logger"))
         XCTAssertEqual(boundedLevel.level, .unknown)
     }
+
+    func testRejectsOutOfRangeTimestampFields() throws {
+        for text in [
+            "99.99.9999 99:99:99.999 *INFO* [main] logger message",
+            "31.04.2024 00:00:00 *INFO* [main] logger message",
+            "29.02.1900 00:00:00 *INFO* [main] logger message",
+            "01.01.1970 24:00:00 *INFO* [main] logger message",
+            "01.01.1970 00:60:00 *INFO* [main] logger message",
+            "01.01.1970 00:00:60 *INFO* [main] logger message",
+            "00.01.1970 00:00:00 *INFO* [main] logger message",
+            "01.00.1970 00:00:00 *INFO* [main] logger message",
+            "01.01.0000 00:00:00 *INFO* [main] logger message",
+        ] {
+            XCTAssertNil(AEMLogLine.parse(text), text)
+        }
+    }
 }

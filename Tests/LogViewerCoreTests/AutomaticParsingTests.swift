@@ -62,4 +62,28 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+
+    func testTimeOfDayHandlesOptionalMilliseconds() {
+        let withMillis = LogEntry(id: 0, timestamp: "09.10.2026 14:23:45.123", message: "x", isStructured: true)
+        let withoutMillis = LogEntry(id: 1, timestamp: "09.10.2026 14:23:45", message: "x", isStructured: true)
+        XCTAssertEqual(withMillis.timeOfDay, "14:23:45.123")
+        XCTAssertEqual(withoutMillis.timeOfDay, "14:23:45")
+        XCTAssertEqual(LogEntry(id: 2, message: "x").timeOfDay, "")
+    }
+
+    func testAutomaticFormatKeepsBlankLinesInsideAnOpenEntry() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["ERROR: failed", "", "  at example.App.run(App.java:1)", ""])
+        _ = capture.flush()
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertEqual(entry.details, ["", "  at example.App.run(App.java:1)", ""])
+    }
+
+    func testOversizedEntryIsRetainedInsteadOfEvictedWhole() {
+        var capture = LogAccumulator(format: .automatic, maximumTextBytes: 10)
+        capture.append(lines: ["ERROR: " + String(repeating: "x", count: 200)])
+        _ = capture.flush()
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(capture.entries.first?.message.hasPrefix("ERROR: x"), true)
+    }
 }

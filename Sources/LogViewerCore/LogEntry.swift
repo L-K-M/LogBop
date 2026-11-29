@@ -68,7 +68,8 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
 
     /// Time of day part of the timestamp ("14:23:45.123").
     public var timeOfDay: String {
-        timestamp.count >= 23 ? String(timestamp.suffix(12)) : timestamp
+        guard let space = timestamp.firstIndex(of: " ") else { return timestamp }
+        return String(timestamp[timestamp.index(after: space)...])
     }
 
     public var fullText: String {
@@ -142,6 +143,10 @@ public enum AEMLogLine {
 
     private static func parseHeader(_ bytes: UnsafeBufferPointer<UInt8>) -> Header? {
         guard bytes.count >= 27, bytes[23] == 32, bytes[24] == 42, isTimestamp(bytes) else { return nil }
+        let timestamp = String(decoding: bytes[0..<23], as: UTF8.self)
+        // `isTimestamp` only checks the punctuation pattern; reject impossible
+        // calendar fields so a malformed header stays plain text.
+        guard LogTimestamp.hasValidComponents(timestamp) else { return nil }
         var index = 25
         let levelEnd = min(bytes.count, index + 9)
         while index < levelEnd && bytes[index] != 42 { index += 1 }
@@ -165,7 +170,7 @@ public enum AEMLogLine {
         while index < bytes.count && bytes[index] != 32 { index += 1 }
         let logger = String(decoding: bytes[loggerStart..<index], as: UTF8.self)
         let message = index < bytes.count ? String(decoding: bytes[(index + 1)...], as: UTF8.self) : ""
-        return Header(timestamp: String(decoding: bytes[0..<23], as: UTF8.self), level: level,
+        return Header(timestamp: timestamp, level: level,
                       thread: thread, logger: logger, message: message)
     }
 
@@ -185,8 +190,20 @@ public enum AEMLogLine {
 }
 
 public enum LogTimestamp {
-    /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
-    public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
+    /// The civil fields of a `dd.MM.yyyy HH:mm:ss[.SSS]` timestamp.
+    public struct Components: Equatable {
+        public var year: Int
+        public var month: Int
+        public var day: Int
+        public var hour: Int
+        public var minute: Int
+        public var second: Int
+        public var millis: Int
+    }
+
+    /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS", and
+    /// range-checks every field. Returns nil for malformed or impossible input.
+    public static func components(_ text: String) -> Components? {
         var text = text
         return text.withUTF8 { bytes in
             guard bytes.count == 19 || bytes.count == 23,
@@ -212,20 +229,30 @@ public enum LogTimestamp {
                 guard bytes[19] == 46, let fraction = number(20..<23) else { return nil }
                 millis = fraction
             }
-
-            // Days from civil (Howard Hinnant's algorithm).
-            let y = month <= 2 ? year - 1 : year
-            let era = y / 400
-            let yoe = y - era * 400
-            let mp = (month + 9) % 12
-            let doy = (153 * mp + 2) / 5 + day - 1
-            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-            let days = era * 146097 + doe - 719468
-            let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
-            let guess = Date(timeIntervalSince1970: local)
-            let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
-            return Date(timeIntervalSince1970: local - Double(offset))
+            return Components(year: year, month: month, day: day, hour: hour,
+                              minute: minute, second: second, millis: millis)
         }
+    }
+
+    /// True when `text` is a well-formed, in-range timestamp.
+    public static func hasValidComponents(_ text: String) -> Bool { components(text) != nil }
+
+    /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
+    public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
+        guard let parts = components(text) else { return nil }
+        // Days from civil (Howard Hinnant's algorithm).
+        let y = parts.month <= 2 ? parts.year - 1 : parts.year
+        let era = y / 400
+        let yoe = y - era * 400
+        let mp = (parts.month + 9) % 12
+        let doy = (153 * mp + 2) / 5 + parts.day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146097 + doe - 719468
+        let local = Double(days * 86400 + parts.hour * 3600 + parts.minute * 60 + parts.second)
+            + Double(parts.millis) / 1000
+        let guess = Date(timeIntervalSince1970: local)
+        let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
+        return Date(timeIntervalSince1970: local - Double(offset))
     }
 
     private static func daysInMonth(_ month: Int, year: Int) -> Int {
@@ -279,7 +306,7 @@ public struct LogAccumulator: Sendable {
                              logger: header.logger, message: header.message, isStructured: true,
                              originalHeader: format == .automatic ? line : nil))
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
-                      format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
+                      format == .aem ? entries[last].isStructured : (Self.isContinuation(line) || line.isEmpty) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -327,7 +354,9 @@ public struct LogAccumulator: Sendable {
             for entry in entries.prefix(drop) { retainedTextBytes -= entry.retainedTextBytes }
             if retainedTextBytes > maximumTextBytes {
                 let target = maximumTextBytes - maximumTextBytes / 10
-                while retainedTextBytes > target && drop < entries.count {
+                // Never evict the newest entry: a single entry larger than the
+                // budget stays (over budget) instead of disappearing.
+                while retainedTextBytes > target && drop < entries.count - 1 {
                     retainedTextBytes -= entries[drop].retainedTextBytes
                     drop += 1
                 }

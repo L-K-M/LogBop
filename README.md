@@ -21,7 +21,7 @@ Use **⌘F** for literal search, or enable regular expressions and case-sensitiv
 
 The **?** level toggle controls entries with no recognized level. The level buttons count up to 20,000 of the newest entries. The footer shows matches across the full retained history.
 
-The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked.
+The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. An entry larger than the byte budget is kept rather than dropped. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text, and blank lines inside an entry are preserved. Individual lines over 64 KiB are clipped and marked.
 
 ## Swift package
 
