@@ -61,6 +61,7 @@ struct MemphisStripe: View {
 
 struct MemphisWelcome: View {
     static let size = CGSize(width: 720, height: 580)
+    @State private var dropTargeted = false
     let openFiles: () -> Void
     let openLocation: (LogLocation.Destination) -> Void
 
@@ -72,6 +73,41 @@ struct MemphisWelcome: View {
             LogLocationsView(open: openLocation)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .overlay {
+            if dropTargeted {
+                ZStack {
+                    MemphisPalette.ink.opacity(0.28)
+                    RoundedRectangle(cornerRadius: 16)
+                        .stroke(MemphisPalette.yellow, style: StrokeStyle(lineWidth: 3, dash: [9, 6]))
+                        .padding(9)
+                    Label("Drop log files to open", systemImage: "arrow.down.doc")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(MemphisPalette.ink)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(MemphisPalette.yellow, in: Capsule())
+                }
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Drop log files to open")
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: openDroppedFiles)
+    }
+
+    private func openDroppedFiles(_ providers: [NSItemProvider]) -> Bool {
+        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !fileProviders.isEmpty else { return false }
+        for provider in fileProviders {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, url.isFileURL else { return }
+                let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                Task { @MainActor in
+                    openLocation(isDirectory ? .folder(url) : .file(url))
+                }
+            }
+        }
+        return true
     }
 
     private var hero: some View {
