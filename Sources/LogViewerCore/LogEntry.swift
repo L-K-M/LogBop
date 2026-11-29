@@ -346,7 +346,8 @@ public struct LogAccumulator: Sendable {
     }
 
     private static let levelPrefix = try! NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE)\b"#)
+        pattern: #"^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE)\b"#,
+        options: [.caseInsensitive])
 
     private static func prefixedLevel(_ line: String) -> LogLevel {
         guard let match = levelPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -363,6 +364,10 @@ public struct LogAccumulator: Sendable {
 }
 
 /// Filtering of log entries in the viewer.
+///
+/// Literal and regex queries use the same scope: an entry's header (the timestamp,
+/// level, thread, logger and message for structured entries) and, when
+/// `includeDetails` is set, its continuation lines.
 public struct LogQuery: Equatable, Sendable {
     public var text = ""
     public var isRegex = false
@@ -396,8 +401,7 @@ public struct LogQuery: Equatable, Sendable {
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
-            if entry.message.range(of: text, options: options) != nil || entry.thread.range(of: text, options: options) != nil
-                || entry.logger.range(of: text, options: options) != nil { return true }
+            if entry.headerLine.range(of: text, options: options) != nil { return true }
             return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
         }
         guard let regex = compiled ?? self.regex else { return false }

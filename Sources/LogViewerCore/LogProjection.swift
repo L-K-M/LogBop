@@ -50,7 +50,7 @@ public struct LogProjection: Sendable {
             return source.filter { entry in
                 guard query.levels.contains(entry.level),
                       query.matchesLogger(entry.logger) else { return false }
-                return literal.contains(entry.message) || literal.contains(entry.thread) || literal.contains(entry.logger)
+                return literal.contains(entry.headerLine)
                     || (query.includeDetails && entry.details.contains(where: literal.contains))
             }
         }
