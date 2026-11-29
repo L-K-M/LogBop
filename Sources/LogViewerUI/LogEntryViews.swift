@@ -175,10 +175,14 @@ public struct LogRow: View {
         var attributed = AttributedString(text)
         guard let highlight else { return attributed }
         let range = NSRange(text.startIndex..., in: text)
-        for match in highlight.matches(in: text, range: range).prefix(50) {
+        var remaining = 50
+        highlight.enumerateMatches(in: text, range: range) { match, _, stop in
+            guard let match else { return }
+            remaining -= 1
+            if remaining == 0 { stop.pointee = true }
             guard let swiftRange = Range(match.range, in: text),
                   let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
-                  let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { continue }
+                  let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { return }
             attributed[lower..<upper].backgroundColor = .yellow.opacity(0.45)
             attributed[lower..<upper].foregroundColor = .primary
         }
