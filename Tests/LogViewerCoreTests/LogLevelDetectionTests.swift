@@ -1,0 +1,84 @@
+import LogViewerCore
+import XCTest
+
+final class LogLevelDetectionTests: XCTestCase {
+    private func levels(_ lines: [String]) -> [LogLevel] {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: lines)
+        _ = capture.flush()
+        return capture.entries.map(\.level)
+    }
+
+    func testLowercaseAndMixedCasePrefixesAreRecognized() {
+        XCTAssertEqual(levels(["error: lowercase", "Warning: mixed", "DEBUG: upper", "iNfO: weird"]), [.error, .warn, .debug, .info])
+    }
+
+    func testCommonAbbreviationsAndAliasesAreRecognized() {
+        XCTAssertEqual(levels(["ERR: x", "WRN: x", "DBG: x", "INF: x", "NOTICE: x"]), [.error, .warn, .debug, .info, .info])
+        XCTAssertEqual(levels(["CRIT: x", "CRITICAL: x", "ALERT: x", "EMERG: x"]), [.error, .error, .error, .error])
+        XCTAssertEqual(levels(["FINE: x", "FINER: x", "FINEST: x", "CONFIG: x", "VERBOSE: x"]), [.debug, .debug, .trace, .debug, .trace])
+    }
+
+    func testLevelTokenMustBeAWholeWord() {
+        XCTAssertEqual(levels(["informational warning about weather", "warningous: not a level", "errorless: not a level"]), [.unknown, .unknown, .unknown])
+    }
+
+    func testBracketedAndDelimitedPrefixesAreRecognized() {
+        XCTAssertEqual(levels(["[info] bracketed", "WARN - dashed", "ERROR| piped", "trace followed by space"]), [.info, .warn, .error, .trace])
+    }
+
+    func testTimePrefixesAreRecognized() {
+        XCTAssertEqual(levels(["2026-10-09 14:23:46,123 INFO dated", "14:23:46,123 WARN time only"]), [.info, .warn])
+    }
+
+    func testOnlyALeadingExceptionClassIsAnError() {
+        XCTAssertEqual(levels(["java.io.IOException: timeout", "Exception in thread main", "Throwable failed"]), [.error, .error, .error])
+        XCTAssertEqual(levels(["No exception was thrown", "The call completed without an Exception", "an Error occurred"]), [.unknown, .unknown, .unknown])
+    }
+
+    func testLogLevelTokensIncludeAliases() {
+        XCTAssertEqual(LogLevel(token: "err"), .error)
+        XCTAssertEqual(LogLevel(token: "wrn"), .warn)
+        XCTAssertEqual(LogLevel(token: "notice"), .info)
+        XCTAssertEqual(LogLevel(token: "critical"), .error)
+        XCTAssertEqual(LogLevel(token: "finest"), .trace)
+        XCTAssertEqual(LogLevel(token: "verbose"), .trace)
+        XCTAssertEqual(LogLevel(token: "chatter"), .unknown)
+    }
+
+    func testExceptionClausesOnlyContinueWhenQualifiedOrIndented() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["ERROR: first", "java.io.IOException: timeout", "MyException: boom", "java.io.SecondException: next"])
+        _ = capture.flush()
+        XCTAssertEqual(capture.entries.count, 3)
+        XCTAssertEqual(capture.entries[0].message, "ERROR: first")
+        XCTAssertEqual(capture.entries[0].details, ["java.io.IOException: timeout"])
+        XCTAssertEqual(capture.entries[1].message, "MyException: boom")
+        XCTAssertEqual(capture.entries[1].details, [])
+        XCTAssertEqual(capture.entries[2].message, "java.io.SecondException: next")
+
+        var indented = LogAccumulator(format: .automatic)
+        indented.append(lines: ["ERROR: first", "    MyException: indented"])
+        XCTAssertEqual(indented.entries.count, 1)
+        XCTAssertEqual(indented.entries.first?.details, ["    MyException: indented"])
+    }
+
+    func testAEMPlainLinesStillDetectLevels() {
+        var capture = LogAccumulator(format: .aem)
+        capture.append(lines: ["ERROR: boom", "WARN: hi", "java.io.IOException: timeout"])
+        XCTAssertEqual(capture.entries.map(\.level), [.error, .warn, .error])
+    }
+
+    func testFirstWordLevelIsAcceptedButMidWordProseIsNot() {
+        XCTAssertEqual(levels(["error message here"]), [.error])
+        XCTAssertEqual(levels(["this is an error message"]), [.unknown])
+    }
+
+    func testUnqualifiedExceptionAfterPlainEntryStartsANewEntry() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["INFO: ready", "MyException: boom"])
+        XCTAssertEqual(capture.entries.count, 2)
+        XCTAssertEqual(capture.entries.last?.message, "MyException: boom")
+        XCTAssertEqual(capture.entries.last?.details, [])
+    }
+}
