@@ -381,9 +381,15 @@ public struct LogQuery: Equatable, Sendable {
 
     public var isEmpty: Bool { text.isEmpty && logger.isEmpty && levels.count == LogLevel.allCases.count }
 
-    /// Compiled matcher; nil when the regex is invalid.
+    /// True when a regular expression is valid but too complex to run without a
+    /// time limit. The viewer rejects these before matching.
+    public var isComplex: Bool {
+        isRegex && !text.isEmpty && !LogRegexSafety.isSafe(text)
+    }
+
+    /// Compiled matcher; nil when the regex is invalid or too complex.
     public var regex: NSRegularExpression? {
-        guard !text.isEmpty else { return nil }
+        guard !text.isEmpty, !isComplex else { return nil }
         let pattern = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
         return try? NSRegularExpression(pattern: pattern, options: caseSensitive ? [] : [.caseInsensitive])
     }

@@ -71,7 +71,7 @@ struct FileLogView: View {
                             RoundedRectangle(cornerRadius: 5).stroke(.red, lineWidth: 1.5).allowsHitTesting(false)
                         }
                     }
-                    .help(filter.regexValid ? "Find (⌘F)" : "Invalid regular expression")
+                    .help(filter.regexValid ? "Find (⌘F)" : (query.isComplex ? "Regular expression is too complex" : "Invalid regular expression"))
                 Toggle(isOn: $query.isRegex) { Text(".*").monospaced() }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
                     .help("Regular expression")
@@ -137,8 +137,11 @@ struct FileLogView: View {
 
     @ViewBuilder private var emptyState: some View {
         if !filter.regexValid {
-            ContentUnavailableView("Invalid regular expression", systemImage: "exclamationmark.magnifyingglass",
-                                   description: Text("Edit the pattern to continue."))
+            ContentUnavailableView(query.isComplex ? "Regular expression is too complex" : "Invalid regular expression",
+                                   systemImage: "exclamationmark.magnifyingglass",
+                                   description: Text(query.isComplex
+                                       ? "Simplify the pattern so it cannot backtrack excessively."
+                                       : "Edit the pattern to continue."))
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
         } else if !session.entries.isEmpty {
