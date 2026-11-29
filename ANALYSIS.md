@@ -4,6 +4,8 @@ A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17�
 
 A second review pass on 2026-11-29 (tmp.md) implemented PRs #47–#50: case-insensitive whole-word level prefixes with common aliases and a time-only prefix, counting an `.automatic` raw header once against the byte budget, deminiaturizing the welcome window and restoring every log window on reopen, and a conservative `LogRegexSafety` guard against catastrophic backtracking. Its remaining findings are folded into the sections below.
 
+A third review pass on 2026-11-29 (tmp.md, opencode) implemented PRs #54–#63: row context menus built only for realized rows, coalesced publications while the tail catches up, centered and restored log windows with the missing app, Window and Help menu commands, ANSI SGR rendering in rows and the inspector, four-line clamping of wrapped messages with Show All, recent searches, a per-pattern regex cache in `LogQuery`, an option to drop list row separators, more log locations, and the partial tail line kept visible across chunk boundaries. Its remaining findings are folded into the sections below.
+
 ## Correctness and responsiveness
 
 ### Make file rotation and retention boundaries visible
@@ -37,6 +39,8 @@ The tail can publish a 512 KiB batch on each yield until caught up. Worker snaps
 Include an embedded-list fixture where the same last ID gains a longer wrapped message without changing the detail count. Confirm follow reaches the new bottom even though no row was inserted.
 
 Baseline measurements from the second 2026-11-29 review (release build, 40,000 AEM entries / 85,715 lines / ~32 MiB retained text): parse+accumulate ~20 ms, cold literal projection ~4 ms, cold regex projection ~30 ms, incremental parse of 500 lines ~1 ms, incremental projection ~0.1 ms, regex highlight scan over 40,000 messages ~7 ms, `LogQuery.matches` literal over 40,000 entries ~320 ms, and a catastrophic `(a+)+b` pattern ~64 ms at 20 characters and still running after 20 seconds at 64 characters. The running app idled at 0% CPU with a 350 ms poll and used ~194 MB RSS with two windows, one of them a 40,000-row tail. Treat the RSS figure as a pointer to profile, not a confirmed leak.
+
+Measurements from the third pass (release build, 1020×688 window, `top` over 2 s, a writer appending AEM lines): a publication costs the main thread about 30 ms plus about 1 µs per retained entry. 4,000 entries at 10 lines/s took 9.9–11.4% CPU, 40,000 entries 23.4% before PR #54 and 15.6–17.8% after, and 40,000 entries at 1 line/s 5.8%. SwiftUI evaluates the List row closure for every entry on every publication, and 60% of that per-row cost was `.contextMenu`, which PR #54 moved into a row view built only for realized rows. PR #55 coalesces catch-up publications to one per 100 ms and always publishes the snapshot that reaches EOF. Still open: a fixed ≈30 ms per publication that does not depend on history size (visible rows are rebuilt because `LogRow` carries closures; `.equatable()` and plain `Text` instead of `AttributedString` measured no gain at 4k rows), the three layout passes of the follow bridge (≈6.5% of the main thread at low rates), and the AppKit reentrancy warning described under live follow. An embedded-list performance test with a main-thread budget per publication would catch regressions in this area.
 
 ### Use file notifications to wake the tail while preserving polling fallback
 
@@ -72,6 +76,8 @@ Benchmark copying and saving at the full retained-byte budget. Validate that bac
 
 The bright icon used to pin the viewer to the bottom again on the next update after a user scrolled. Follow now auto-pauses when scroll progress moves toward earlier rows (programmatic follow scrolling and content growth excluded), and a Jump to Latest control with a new-entry count resumes it; a ⌘⇧J command also exists (PR #53). Still open: keeping an anchored older row in view as earlier rows expire, counting matching (not just arriving) rows received while paused, and covering assistive-technology scroll intent. Verify wheel, trackpad, keyboard, query changes, wrap/resize and miniaturization without treating programmatic scrolls as intent.
 
+AppKit logs `Application performed a reentrant operation in its NSTableView delegate. This warning will become an assert in the future` once per session, the first time a window follows a file, while the follow bridge scrolls the table and forces layout from inside SwiftUI's outline-view callbacks. Capture the stack with a breakpoint on the AppKit log call (it does not go through `NSLog` or `_os_log_error`), then move the first follow attempt to a later run-loop turn and keep the correction passes from calling `layoutSubtreeIfNeeded` during a table callback. Each correction pass is a full layout of the outline view; skip it when the tail row's frame did not change.
+
 ### Use the same search model in rows, metadata and traces
 
 Literal and regex search now share one scope — the entry header (timestamp, level, thread, logger, message) plus details — so the `.*` toggle no longer changes which rows match. Matches solely in collapsed details can still show a result with no visible highlight, and the matched location is not surfaced. Add expand-to-match and next/previous hit shortcuts, share match-range semantics with the core matcher, and keep literal/regex agreement in tests. Add tests for composed and decomposed Unicode, case, field-only matches and anchored multiline expressions.
@@ -84,6 +90,8 @@ The exact/contains state is cryptic and can only be discovered through context a
 
 The ISO recognizer labels a prefix but leaves timestamp and component as raw text. PRs #23 and #47 recognize lowercase levels (PR #47 also adds whole-word aliases, a time-only prefix, and a conservative leading-exception rule that stops prose such as “informational warning” from being misclassified); the prefix regex still accepts an unmatched opening bracket (`[INFO`), and the new time-only prefix form needs fixtures. Include explicit plain-text mode and fixtures for ambiguous prefixes alongside the structured formats. Start with fixture-backed NDJSON and syslog parsers behind per-source format selection, keep raw headers for inspection, and preserve mixed or malformed lines as plain text. Add nested exception and Go/Python multiline fixtures before broader automatic grouping. Make time zone a source setting and explicitly test repeated and nonexistent local times around DST. Preserve the current public Zurich default for existing callers until a compatible migration is defined. The AEM header parser requires a millisecond timestamp while `LogTimestamp.parse` also accepts `dd.MM.yyyy HH:mm:ss`; decide whether header precision is part of the format and test both.
 
+A mixed fixture shows the remaining gap: Logback (`15:00:10.123 [main] ERROR c.e.App - msg`), Log4j2 (`[7F4C:main:INFO]`), log4net (`[WARN ]`), bracketed ISO timestamps (`[2026-11-29 15:00:12] [main] INFO`) and Python logging keep timestamp and level inside the message, so plain rows never align with the AEM columns. A `PrefixedLogLine` parser that extracts the timestamp (ISO 8601 with `,` or `.` millis and offsets), an optional `[thread]`, the level token, an optional logger and the `-` separator would produce structured entries with the raw line kept as `originalHeader`; it needs a time-of-day split on `T` and ISO support in `LogTimestamp.parse`.
+
 ### Add a recent-files and drag-to-open workflow
 
 File → Open Recent and a welcome-hero drag target now exist, and successful opens are recorded with `NSDocumentController`. Unify file opens from Finder, the picker, drops and the recent menu into one shared action. Verify several files, stale paths, reopening a minimized window and path aliases. Keep path identity separate from inode identity so two names that can rotate independently remain independent. Consider a sheet attached to the welcome window for folder shortcuts. Persist and restore the set of open log windows where appropriate, and make reopen choose a predictable window rather than dictionary-order `logWindows.values.first`.
@@ -91,6 +99,8 @@ File → Open Recent and a welcome-hero drag target now exist, and successful op
 ### Make routine actions discoverable and remember local preferences
 
 Keyboard users get Find and basic edit/window commands, plus a View menu with Follow (⌘⇧F), Wrap (⌘⇧W) and Jump to Latest (⌘⇧J) whose checks follow the key window. PR #49 fixed the miniaturized welcome window and Dock-reopen paths. Still open: entry-inspection and zoom commands, remembering type size and wrap separately from per-window live state, and a fit-to-window/default restoration path and compact control layout. Verify activation via the Dock, File → Log Locations, keyboard-only use, VoiceOver and large system text. Consider opening folder shortcuts in a sheet attached to the welcome window.
+
+PR #56 added Hide/Hide Others/Show All, Bring All to Front, a Help menu, centered first windows, proper cascading and per-file frame restoration, and fixed the export failure alert that was presented from a task with no main actor. Undo still does not work: with Edit → Undo/Redo present, the items stay disabled in both the SwiftUI `TextField` and the `NSSearchField`, typed with real key events, and a window-level `UndoManager` returned from an overridden `undoManager` did not change that. Find out whether `NSHostingView` text fields need `NSDocument`-style undo registration, or whether the binding update on each keystroke clears the field editor's undo stack, before adding the items.
 
 ### Refine the Memphis identity around a native macOS foundation
 
@@ -105,6 +115,10 @@ Many controls have labels, but the app still needs a real VoiceOver and keyboard
 ### Clean release artwork
 
 The generated icon is distinctive, but its source has noisy colored edge pixels and the tile is close to full-bleed compared with standard macOS icon composition. Clean the alpha edges or regenerate it, then verify 16/32 px legibility and Dock appearance in light and dark appearances.
+
+### Read gzip logs and search beyond the retained suffix
+
+Rotated logs are commonly `.log.1.gz`. Detect the gzip magic in `LogFileTail`, stream-inflate with the `Compression` framework behind `#if canImport(Compression)`, read-only with no live follow, and document that the Linux core stays gzip-free. Separately, files larger than 8 MiB / 40,000 lines open as a suffix and can only be searched within it; offer “Search entire file” (stream the file through `LogProjection` and list the matching lines) or a preference that raises the limits.
 
 ### Add absolute line numbers
 
@@ -133,7 +147,11 @@ Smaller, cheap to prototype and easy to ship behind a default-off setting:
 - **Optional error sound.** Off by default, from the machine’s CC0 sound catalog; keep it tasteful and reversible.
 - **Pin entries.** Keep interesting rows from being evicted, with a visible marker and a filter for pinned rows.
 - **Linked windows.** Optional shared follow/filter across windows viewing the same file, for stacked setups.
-
+- **Animated hero.** The three log lines in the welcome artwork type in with a blinking caret (`TimelineView(.animation)` only while the welcome window is on screen, off under Reduce Motion).
+- **Thread coloring.** An optional 3 pt gutter stripe colored by a hash of the thread or request id so interleaved requests can be followed visually.
+- **Restart banner.** When structured timestamps jump backwards by more than a minute, show a “clock moved back / restarted” marker.
+- **Dock menu.** `applicationDockMenu` listing recent files.
+- **Palette-aware severity colors.** Level badges use system red/orange/blue/purple while the chrome is pink/aqua/yellow/violet; try error pink, warn yellow, info aqua, debug violet and trace gray while keeping differentiate-without-color readable.
 ### Turn a busy stream into something you can navigate
 
 Prototype a compact event rail with severity marks and rotation boundaries. Click a mark to jump without disrupting the filter. Add keyboard-set bookmarks with short user notes, then try a “Show Context” action that reveals surrounding entries while keeping the query recoverable. Cap markers and let aggregation follow retained IDs. Test with repetitive bursts, filtered gaps and history eviction before adding persistent storage. An optional, reduced-motion-aware Memphis motif can react quietly to live input without animating the log rows.
@@ -149,10 +167,11 @@ Prototype an in-window source list or native tab set for three related logs, nam
 ## Small papercuts
 
 - `FileLogView.save` attaches the save panel to `NSApp.keyWindow`, which can be a different window than the one being saved; use the view’s own window.
-- `LogWindow` has no `frameAutosaveName`, so position and size are not restored.
 - `LogEntry.timeOfDay` used to slice by `Character` count, so a non-ASCII timestamp would mis-slice; PR #29 splits on the date/time separator instead. Low impact because timestamps are validated ASCII.
 - `LogTimestamp.parse` defaults to Europe/Zurich, which is surprising for a library API. Keep for compatibility but document, or add a time-zone parameter at the call site.
 - The level filter’s count-window caveat is only in the accessibility hint; the footer still says “N of M entries” without it.
+- The invalid-regex indicator is a 1.5 pt red stroke around the search field that is easy to miss; add an inline warning glyph and the ICU error text below the field or in the status bar.
+- `LogEntry` is not `Codable`; hosts that persist filters or bookmarks will want it.
 
 ## Library and distribution
 
@@ -195,3 +214,12 @@ The package script builds and ad-hoc signs one architecture. Define an app relea
 - Time-of-day for both timestamp shapes, AEM range validation, blank-line retention, oversized entries kept — PR #29.
 - Debounced search, cancellable scans, cached row highlights — PR #42.
 - Follow auto-pause on scroll up and Jump to Latest with a new-entry count — PR #53.
+- Row context menus built only for realized rows; catch-up publications coalesced — PRs #54 and #55.
+- Centered, cascaded and per-file restored log windows; Hide/Hide Others/Show All, Bring All to Front and a Help menu — PR #56.
+- ANSI SGR colors and styles rendered in rows, traces and the inspector, other escapes hidden — PR #57.
+- Wrapped messages clamped to four lines with Show All — PR #58.
+- Recent searches in the search field menu — PR #59.
+- `LogQuery` regex compiled once per pattern — PR #60.
+- Optional row separators, used by the viewer — PR #61.
+- Crash reports, simulator logs, Homebrew service logs, JetBrains and Colima shortcuts — PR #62.
+- Partial tail line kept visible across chunk boundaries — PR #63.
