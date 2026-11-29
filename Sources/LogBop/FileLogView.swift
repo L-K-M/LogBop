@@ -50,7 +50,7 @@ struct FileLogView: View {
                      }, onSearch: {
                          query.text = $0
                          query.isRegex = false
-                     }) {
+                     }, showsRowSeparators: false) {
             EmptyView()
         }
         .scrollContentBackground(.hidden)
