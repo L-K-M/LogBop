@@ -1,5 +1,10 @@
 # LogBop
 
+> [!IMPORTANT]
+> LLM disclosure: This codebase was written with substantial help from large language models: AI coding agents working from the [`AGENTS.md`](AGENTS.md) brief in this repo.
+
+**Latest release:** v<!-- version -->0.1.0<!-- /version --> · [Download](https://github.com/L-K-M/LogBop/releases/latest)
+
 LogBop is a native macOS app for opening and following local UTF-8 log files.
 
 ## Build and open
@@ -41,3 +46,10 @@ The built-in ImageGen tool created [the icon source](Support/LogBopIcon.png). Th
 > Create an original production macOS Dock app icon for LogBop, a native live log viewer. Square 1024×1024 with genuinely transparent pixels around one centered rounded-square macOS tile. The tile occupies ~82% of the canvas with equal margins and a subtle close-in shadow. Bold late-1980s Memphis graphic design, crisp flat cut-paper geometry, punchy electric magenta (#ff48a5), bright aqua (#45e3dd), lemon yellow (#ffde59), and deep ink plum (#24163e). A single iconic dark-purple terminal/log panel centered on the tile shows three thick short horizontal log strokes and one bright quarter-note-like play/stream accent, recognizable at 16px. Color blocking, a sparse checker patch and two playful geometric marks at the corners, generously spaced. Strong silhouette and clear hierarchy, precise professional app icon. Use abstract lines and geometric symbols only, zero letters or words. No wood, bark, tree rings, records, portraits, realism, scene, or device mockup.
 
 </details>
+
+## License
+
+LogBop's own code is released under the [Unlicense](LICENSE). The app currently
+bundles no third-party components: it has no SwiftPM dependencies and links only
+the system frameworks, so no third-party notices ship inside the app. Any future
+dependency or bundled asset must add its license and notices before release.
