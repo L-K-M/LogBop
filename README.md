@@ -11,7 +11,7 @@ Support/build-app.sh
 open -a "$PWD/dist/LogBop.app" /path/to/example.log
 ```
 
-The script builds an ad-hoc signed app for this Mac's architecture. You can also launch the app and choose **File → Open…** to open several files, each in its own window.
+The script builds an ad-hoc signed app for this Mac's architecture. You can also launch the app and choose **File → Open…** to open several files, each in its own window. **File → Open Recent** lists the last ten logs you opened; dropping files onto the Dock icon, the welcome window or a log window also opens them.
 
 The startup screen offers readable log locations under **macOS** and **Apps**. Files such as `/var/log/system.log` and `/var/log/install.log` open directly. Folder shortcuts open the file picker there. Choose **Unified Log** to open Apple's [Console](https://support.apple.com/guide/console/log-messages-cnsl1012/1.1/mac/27) for live macOS messages and reports.
 

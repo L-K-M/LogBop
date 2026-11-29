@@ -13,10 +13,13 @@ struct LogBop {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
     private var cascadePoint = NSPoint.zero
+    private var recentMenu: NSMenu?
+    private let recentKey = "LogBopRecentLogPaths"
+    private let recentLimit = 10
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -75,6 +78,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showLog(_ url: URL) {
         let url = url.standardizedFileURL
+        noteRecent(url)
         if let window = logWindows[url] {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
@@ -130,6 +134,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
+        let recentItem = file.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: "Open Recent")
+        recentItem.submenu = menu
+        menu.delegate = self
+        recentMenu = menu
         let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
         locations.keyEquivalentModifierMask = [.command, .shift]
         locations.target = self
@@ -155,6 +164,61 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         item.submenu = menu
         bar.addItem(item)
         return menu
+    }
+
+    // MARK: Recent logs
+
+    private func recentPaths() -> [String] {
+        UserDefaults.standard.stringArray(forKey: recentKey) ?? []
+    }
+
+    private func noteRecent(_ url: URL) {
+        let path = url.path
+        var paths = recentPaths().filter { $0 != path }
+        paths.insert(path, at: 0)
+        if paths.count > recentLimit { paths.removeLast(paths.count - recentLimit) }
+        UserDefaults.standard.set(paths, forKey: recentKey)
+    }
+
+    private func removeRecent(_ url: URL) {
+        UserDefaults.standard.set(recentPaths().filter { $0 != url.path }, forKey: recentKey)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === recentMenu else { return }
+        menu.removeAllItems()
+        let paths = recentPaths()
+        guard !paths.isEmpty else {
+            menu.addItem(withTitle: "No Recent Logs", action: nil, keyEquivalent: "").isEnabled = false
+            return
+        }
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            let item = menu.addItem(withTitle: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.toolTip = path
+            item.isEnabled = FileManager.default.isReadableFile(atPath: url.resolvingSymlinksInPath().path)
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Clear Menu", action: #selector(clearRecents(_:)), keyEquivalent: "").target = self
+    }
+
+    @objc private func openRecent(_ sender: Any?) {
+        guard let url = (sender as? NSMenuItem)?.representedObject as? URL else { return }
+        guard FileManager.default.isReadableFile(atPath: url.resolvingSymlinksInPath().path) else {
+            removeRecent(url)
+            let alert = NSAlert()
+            alert.messageText = "The log file is no longer readable"
+            alert.informativeText = url.path
+            if let welcome { alert.beginSheetModal(for: welcome, completionHandler: nil) } else { alert.runModal() }
+            return
+        }
+        showLog(url)
+    }
+
+    @objc private func clearRecents(_ sender: Any?) {
+        UserDefaults.standard.removeObject(forKey: recentKey)
     }
 }
 
