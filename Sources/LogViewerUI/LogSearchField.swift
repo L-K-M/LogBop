@@ -57,10 +57,15 @@ public struct LogSearchField: NSViewRepresentable {
         }
     }
 
+    public static func dismantleNSView(_ nsView: NSSearchField, coordinator: Coordinator) {
+        coordinator.removeKeyMonitor()
+    }
+
     @MainActor
     public final class Coordinator: NSObject, NSSearchFieldDelegate {
         var parent: LogSearchField
         var focusRequest: Int
+        private var keyMonitor: Any?
 
         init(_ parent: LogSearchField) {
             self.parent = parent
@@ -74,6 +79,30 @@ public struct LogSearchField: NSViewRepresentable {
         public func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSSearchField else { return }
             if parent.text != field.stringValue { parent.text = field.stringValue }
+        }
+
+        public func controlTextDidBeginEditing(_ notification: Notification) {
+            guard keyMonitor == nil else { return }
+            // Escape is handled by the field editor, which is the first responder
+            // while editing. A local key monitor is the reliable place to intercept
+            // it without changing how the field otherwise behaves.
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == 53 else { return event }
+                if !self.parent.text.isEmpty {
+                    self.parent.text = ""
+                    return nil
+                }
+                return event
+            }
+        }
+
+        public func controlTextDidEndEditing(_ notification: Notification) {
+            removeKeyMonitor()
+        }
+
+        fileprivate func removeKeyMonitor() {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
         }
     }
 }
