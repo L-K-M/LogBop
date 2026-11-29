@@ -62,4 +62,14 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+    func testAnchoredPlainTextLevelsAreCaseInsensitive() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [
+            "error: lowercase failure",
+            "2026-10-09T14:23:46.004Z [WaRn] mixed-case warning",
+            "informational warning is prose, not a level prefix",
+        ])
+        XCTAssertEqual(capture.entries.map(\.level), [.error, .warn, .unknown])
+    }
+
 }
