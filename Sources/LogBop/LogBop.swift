@@ -13,10 +13,12 @@ struct LogBop {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
     private var cascadePoint = NSPoint.zero
+    private var recentFiles = RecentLogFiles()
+    private weak var openRecentMenu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -75,6 +77,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showLog(_ url: URL) {
         let url = url.standardizedFileURL
+        recentFiles.record(url)
         if let window = logWindows[url] {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
@@ -120,6 +123,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === openRecentMenu else { return }
+        menu.removeAllItems()
+        let urls = recentFiles.urls
+        if urls.isEmpty {
+            let empty = NSMenuItem(title: "No Recent Files", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+            return
+        }
+        for url in urls {
+            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+            item.representedObject = url
+            item.toolTip = url.path
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let clear = NSMenuItem(title: "Clear Menu", action: #selector(clearRecentFiles(_:)), keyEquivalent: "")
+        clear.target = self
+        menu.addItem(clear)
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        showLog(url)
+    }
+
+    @objc private func clearRecentFiles(_ sender: Any?) {
+        recentFiles.clear()
+    }
+
     private func installMenus() {
         let bar = NSMenu()
         NSApp.mainMenu = bar
@@ -130,6 +165,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
+        let openRecentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        let openRecentMenu = NSMenu(title: "Open Recent")
+        openRecentMenu.delegate = self
+        openRecentItem.submenu = openRecentMenu
+        file.addItem(openRecentItem)
+        self.openRecentMenu = openRecentMenu
         let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
         locations.keyEquivalentModifierMask = [.command, .shift]
         locations.target = self
