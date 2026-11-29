@@ -183,6 +183,18 @@ struct FileLogView: View {
             if session.trimmed {
                 Text("Older entries omitted").foregroundStyle(.secondary)
             }
+            if let size = session.fileSize {
+                Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+                    .foregroundStyle(.tertiary)
+                    .help("File size")
+            }
+            if session.entriesPerSecond > 0.5 {
+                BopMeter(rate: session.entriesPerSecond)
+                Text("\(session.entriesPerSecond, specifier: "%.0f") entries/s")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .help("New entries per second")
+            }
             Spacer()
             Text(session.url.path)
                 .lineLimit(1)

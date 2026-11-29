@@ -16,6 +16,8 @@ public final class LogFileTail {
         public var atEnd: Bool
         public var waitingForFile: Bool
         public var omittedOlderLines: Bool
+        /// Current size of the followed path in bytes, nil while it is missing.
+        public var fileSize: UInt64?
     }
 
     private let path: String
@@ -48,7 +50,7 @@ public final class LogFileTail {
 
     public func poll() throws -> Update {
         var update = Update(lines: [], fragment: nil, previousFragment: nil, startsNewFile: false, atEnd: true,
-                            waitingForFile: false, omittedOlderLines: false)
+                            waitingForFile: false, omittedOlderLines: false, fileSize: nil)
         var pathInfo = stat()
         if stat(path, &pathInfo) != 0 {
             let error = errno
@@ -58,6 +60,7 @@ public final class LogFileTail {
             return update
         }
         guard pathInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
+        update.fileSize = UInt64(pathInfo.st_size)
 
         if let file, let identity {
             if Identity(pathInfo) != identity {

@@ -125,6 +125,18 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testPollReportsTheCurrentFileSize() throws {
+        try withFile { url in
+            try write("hello\n", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().fileSize, 6)
+            try append(Data("world\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().fileSize, 12)
+            try FileManager.default.removeItem(at: url)
+            XCTAssertNil(try tail.poll().fileSize)
+        }
+    }
+
     func testByteLimitAndLongLineClipping() throws {
         try withFile { url in
             try write("start\nlonger old line\nlast\n", to: url)

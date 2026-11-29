@@ -10,6 +10,7 @@ private actor FileLogWorker {
         var hadPreview: Bool
         var atEnd: Bool
         var waitingForFile: Bool
+        var fileSize: UInt64?
     }
 
     private let tail: LogFileTail
@@ -36,7 +37,8 @@ private actor FileLogWorker {
         if changed, let fragment = update.fragment { display.append([fragment]) }
         return Snapshot(display: changed ? display : nil,
                         trimmed: omittedOlderLines || display.accumulator.droppedCount > 0,
-                        hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile)
+                        hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile,
+                        fileSize: update.fileSize)
     }
 }
 
@@ -49,6 +51,10 @@ final class FileLogSession {
     private(set) var revision = 0
     private(set) var captureID = UUID()
     private(set) var status: Status = .opening
+    /// Current file size in bytes, nil while the path is missing.
+    private(set) var fileSize: UInt64?
+    /// Entries per second over a short sliding window, 0 when idle.
+    private(set) var entriesPerSecond = 0.0
     var findRequest = 0
 
     enum Status: Equatable {
@@ -59,6 +65,8 @@ final class FileLogSession {
 
     func read() async {
         let worker = FileLogWorker(url: url)
+        var windowStart = Date()
+        var windowRevision = 0
         while !Task.isCancelled {
             do {
                 let snapshot = try await worker.poll()
@@ -70,6 +78,14 @@ final class FileLogSession {
                     entries = display.accumulator.entries
                     counts = display.counts
                     revision += 1
+                }
+                if let size = snapshot.fileSize { fileSize = size }
+                let now = Date()
+                let elapsed = now.timeIntervalSince(windowStart)
+                if elapsed >= 2 {
+                    entriesPerSecond = Double(revision - windowRevision) / elapsed
+                    windowStart = now
+                    windowRevision = revision
                 }
                 if trimmed != snapshot.trimmed { trimmed = snapshot.trimmed }
                 let next: Status = snapshot.waitingForFile ? .waitingForFile : snapshot.atEnd ? .watching : .reading
