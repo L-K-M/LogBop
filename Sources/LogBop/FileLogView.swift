@@ -22,12 +22,12 @@ struct FileLogView: View {
                          follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
                          expanded: $expanded, onCopy: { copy($0.fullText) },
                          onFilterLogger: {
+                             guard !$0.isEmpty else { return }
                              query.logger = $0
                              query.loggerIsExact = true
                          }, onSearch: {
                              query.text = $0
                              query.isRegex = false
-                             query.caseSensitive = true
                          }) {
                 EmptyView()
             }
@@ -91,6 +91,7 @@ struct FileLogView: View {
             HStack(spacing: 10) {
                 LogLevelFilter(levels: $query.levels, counts: session.counts)
                 TextField("Logger", text: Binding(get: { query.logger }, set: {
+                    guard $0 != query.logger else { return }
                     query.logger = $0
                     query.loggerIsExact = false
                 }))
