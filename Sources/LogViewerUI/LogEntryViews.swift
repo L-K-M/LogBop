@@ -191,6 +191,7 @@ public struct LogEntryInspector<CopyAction: View>: View {
     @Binding var query: LogQuery
     var onClose: () -> Void
     var copyAction: CopyAction
+    @State private var prettyJSON = false
 
     public init(entry: LogEntry, query: Binding<LogQuery>, onClose: @escaping () -> Void,
                 @ViewBuilder copyAction: () -> CopyAction) {
@@ -199,6 +200,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
         self.onClose = onClose
         self.copyAction = copyAction()
     }
+
+    private var prettyMessage: String? { LogJSON.prettyPrinted(entry.message) }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -227,6 +230,14 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .help(entry.logger)
                 }
                 Spacer()
+                if let prettyMessage {
+                    Button(prettyJSON ? "Raw JSON" : "Pretty JSON") {
+                        prettyJSON.toggle()
+                    }
+                    .buttonStyle(.borderless)
+                    .help(prettyJSON ? "Show the original message" : "Show pretty-printed JSON")
+                    .accessibilityLabel(prettyJSON ? "Show raw JSON" : "Show pretty JSON")
+                }
                 if !entry.logger.isEmpty {
                     Button("Filter Logger") {
                         query.logger = entry.logger
@@ -252,10 +263,17 @@ public struct LogEntryInspector<CopyAction: View>: View {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
-                Text(entry.fullText)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if prettyJSON, let pretty = prettyMessage {
+                    Text(pretty)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(entry.fullText)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
         .padding(10)
