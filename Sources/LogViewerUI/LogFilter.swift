@@ -30,7 +30,8 @@ public final class LogFilter {
     @ObservationIgnored private var source: [LogEntry] = []
     @ObservationIgnored private var projection = LogProjection()
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var generation = UUID()
+    /// Thread-safe so detached projection work can observe a superseded filter.
+    @ObservationIgnored private let gate = GenerationGate()
     @ObservationIgnored private var requestedHighlight: NSRegularExpression?
 
     public init() {}
@@ -48,7 +49,9 @@ public final class LogFilter {
         }
         if input?.captureID != captureID {
             projection = LogProjection()
-            result = Result()
+            // Keep the previous rows on screen. `isApplied` reports them as stale
+            // until the replacement projection is published, so the list does not
+            // flash empty while a provisional fragment matures into a new capture.
         }
         input = next
         self.source = source
@@ -60,19 +63,21 @@ public final class LogFilter {
         }
         isFiltering = !isApplied(query, captureID: captureID)
         guard task == nil else { return }
-        let generation = generation
+        let generation = gate.current()
+        let observedGate = gate
         task = Task { [weak self] in
-            while !Task.isCancelled, let self, self.generation == generation, let current = self.input,
+            while !Task.isCancelled, let self, observedGate.current() == generation, let current = self.input,
                   !current.query.isEmpty, self.regexValid {
                 let source = self.source
                 let previous = self.projection
                 let highlight = self.requestedHighlight
+                let isCancelled: @Sendable () -> Bool = { observedGate.current() != generation }
                 let nextProjection = await Task.detached(priority: .userInitiated) {
                     var result = previous
-                    result.update(source, query: current.query)
+                    result.update(source, query: current.query, isCancelled: isCancelled)
                     return result
                 }.value
-                guard !Task.isCancelled, self.generation == generation else { return }
+                guard !Task.isCancelled, observedGate.current() == generation else { return }
                 if self.input?.captureID == current.captureID {
                     self.projection = nextProjection
                     if self.input?.query == current.query {
@@ -86,14 +91,33 @@ public final class LogFilter {
                     return
                 }
             }
-            if let self, self.generation == generation { self.task = nil }
+            if let self, observedGate.current() == generation { self.task = nil }
         }
     }
 
     public func stop() {
-        generation = UUID()
+        _ = gate.next()
         task?.cancel()
         task = nil
         isFiltering = false
+    }
+}
+
+/// A monotonic counter that detached work can read without leaving its executor.
+private final class GenerationGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func current() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+        return value
     }
 }

@@ -13,7 +13,13 @@ public struct LogProjection: Sendable {
 
     public init() {}
 
-    public mutating func update(_ source: [LogEntry], query: LogQuery) {
+    /// Updates the projection for `query`.
+    ///
+    /// `isCancelled`, when supplied, is polled between batches of entries so a
+    /// long history scan can stop once the filter has been superseded. A
+    /// cancelled update leaves the projection untouched.
+    public mutating func update(_ source: [LogEntry], query: LogQuery,
+                                isCancelled: (@Sendable () -> Bool)? = nil) {
         evaluatedCount = 0
         let reset = self.query != query || lastSeenID == nil || (source.last?.id ?? -1) < (lastSeenID ?? -1)
         if self.query != query {
@@ -22,8 +28,11 @@ public struct LogProjection: Sendable {
         }
         self.query = query
         let regex = compiledRegex
+        guard isCancelled?() != true else { return }
         if reset {
-            entries = matching(source[...], query: query, regex: regex)
+            let matched = matching(source[...], query: query, regex: regex, isCancelled: isCancelled)
+            guard isCancelled?() != true else { return }
+            entries = matched
         } else if let lastSeenID {
             if let firstID = source.first?.id {
                 let expired = Self.lowerBound(entries, id: firstID)
@@ -34,27 +43,44 @@ public struct LogProjection: Sendable {
             let replace = Self.lowerBound(entries, id: lastSeenID)
             if replace < entries.count { entries.removeLast(entries.count - replace) }
             let start = Self.lowerBound(source, id: lastSeenID)
-            entries.append(contentsOf: matching(source[start...], query: query, regex: regex))
+            let matched = matching(source[start...], query: query, regex: regex, isCancelled: isCancelled)
+            guard isCancelled?() != true else { return }
+            entries.append(contentsOf: matched)
         }
         lastSeenID = source.last?.id
         if source.isEmpty { entries.removeAll() }
     }
 
-    private mutating func matching(_ source: ArraySlice<LogEntry>, query: LogQuery, regex: NSRegularExpression?) -> [LogEntry] {
+    private mutating func matching(_ source: ArraySlice<LogEntry>, query: LogQuery,
+                                   regex: NSRegularExpression?,
+                                   isCancelled: (@Sendable () -> Bool)?) -> [LogEntry] {
         // A failed compilation is one invalid query, not a reason to compile
         // the same invalid expression again for every retained entry.
         if query.isRegex && !query.text.isEmpty && regex == nil { return [] }
         evaluatedCount += source.count
-        if query.isEmpty { return Array(source) }
-        if let literal {
-            return source.filter { entry in
-                guard query.levels.contains(entry.level),
-                      query.matchesLogger(entry.logger) else { return false }
-                return literal.contains(entry.message) || literal.contains(entry.thread) || literal.contains(entry.logger)
-                    || (query.includeDetails && entry.details.contains(where: literal.contains))
-            }
+        if query.isEmpty {
+            guard isCancelled?() != true else { return [] }
+            return Array(source)
         }
-        return source.filter { query.matches($0, regex: regex) }
+        var result: [LogEntry] = []
+        result.reserveCapacity(source.count)
+        var evaluated = 0
+        for entry in source {
+            if let isCancelled, evaluated % 256 == 0, isCancelled() { break }
+            if matchesQuery(entry, query: query, regex: regex) { result.append(entry) }
+            evaluated += 1
+        }
+        return result
+    }
+
+    private func matchesQuery(_ entry: LogEntry, query: LogQuery, regex: NSRegularExpression?) -> Bool {
+        if let literal {
+            guard query.levels.contains(entry.level),
+                  query.matchesLogger(entry.logger) else { return false }
+            return literal.contains(entry.message) || literal.contains(entry.thread) || literal.contains(entry.logger)
+                || (query.includeDetails && entry.details.contains(where: literal.contains))
+        }
+        return query.matches(entry, regex: regex)
     }
 
     public static func lowerBound(_ source: [LogEntry], id: Int) -> Int {
