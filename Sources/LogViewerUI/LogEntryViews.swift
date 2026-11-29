@@ -152,6 +152,11 @@ public struct LogRow: View {
             }
         }
         .padding(.vertical, 1)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            // Double-click a row to toggle its stack trace.
+            if !entry.details.isEmpty { toggle() }
+        }
     }
 
     private var severity: some View {

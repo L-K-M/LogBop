@@ -43,6 +43,9 @@ struct FileLogView: View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                      follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
                      expanded: $expanded, onCopy: { copy($0.fullText) },
+                     onCopyJSON: { entry in
+                         if let json = try? entry.jsonString() { copy(json) }
+                     },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }
                          query.logger = $0

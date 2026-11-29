@@ -13,7 +13,7 @@ struct LogBop {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSDraggingDestination {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
     private var cascadePoint = NSPoint.zero
@@ -26,6 +26,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where url.isFileURL { showLog(url) }
+    }
+
+    // MARK: Drag and drop
+    // NSWindow forwards these to its delegate; both the welcome window and
+    // log windows register for file URLs.
+
+    private func droppedFileURLs(_ sender: any NSDraggingInfo) -> [URL] {
+        guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                                                               options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
+            return []
+        }
+        return urls.filter { $0.isFileURL }
+    }
+
+    func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        // Only the welcome and log windows register for file URLs.
+        return droppedFileURLs(sender).isEmpty ? [] : .copy
+    }
+
+    func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let urls = droppedFileURLs(sender)
+        guard !urls.isEmpty else { return false }
+        for url in urls { showLog(url) }
+        return true
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -95,6 +119,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.title = "LogBop"
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.registerForDraggedTypes([.fileURL])
         window.contentView = NSHostingView(rootView: MemphisWelcome(
             openFiles: { [weak self] in self?.chooseLogFiles() },
             openLocation: { [weak self] destination in self?.openLocation(destination) }
@@ -170,6 +195,7 @@ private final class LogWindow: NSWindow {
         subtitle = url.deletingLastPathComponent().path
         representedURL = url
         isReleasedWhenClosed = false
+        registerForDraggedTypes([.fileURL])
         contentMinSize = NSSize(width: 655, height: 370)
         contentView = NSHostingView(rootView: FileLogView(session: session))
     }
