@@ -79,4 +79,24 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(capture.entries.count, 2)
         XCTAssertEqual(capture.entries.map(\.details.count), [0, 0])
     }
+
+    func testBlankLinesAttachToThePrecedingEntry() throws {
+        var automatic = LogAccumulator(format: .automatic)
+        automatic.append(lines: ["first", "", "second"])
+        XCTAssertEqual(automatic.entries.count, 2)
+        XCTAssertEqual(automatic.entries.first?.details, [""])
+
+        var aem = LogAccumulator(format: .aem)
+        aem.append(lines: ["09.10.2026 14:23:45.123 *INFO* [main] logger first", "",
+                            "    at Foo.bar(Foo.java:1)"])
+        XCTAssertEqual(aem.entries.count, 1)
+        XCTAssertEqual(aem.entries.first?.details, ["", "    at Foo.bar(Foo.java:1)"])
+    }
+
+    func testLeadingBlankLinesAreIgnored() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["", "first"])
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(capture.entries.first?.message, "first")
+    }
 }
