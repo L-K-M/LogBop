@@ -52,9 +52,9 @@ public final class LogFileTail {
         var pathInfo = stat()
         if stat(path, &pathInfo) != 0 {
             let error = errno
-            guard error == ENOENT, let file else { throw failure(error) }
+            guard error == ENOENT else { throw failure(error) }
             update.waitingForFile = true
-            try read(file, into: &update)
+            if let file { try read(file, into: &update) }
             return update
         }
         guard pathInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
@@ -73,8 +73,8 @@ public final class LogFileTail {
 
         do {
             try connect(&update)
-        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) && file != nil {
-            // A second rename may occur between stat and open.
+        } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
+            // The path can disappear between stat and open.
             update.waitingForFile = true
             return update
         }
