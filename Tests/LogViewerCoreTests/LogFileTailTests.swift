@@ -89,4 +89,22 @@ final class LogFileTailTests: XCTestCase {
             XCTAssertTrue(view.lines[0].hasSuffix(" [line truncated]"))
         }
     }
+
+    func testClippingPreservesValidUTF8PrefixAndInternalCarriageReturn() throws {
+        try withFile { url in
+            let prefix = String(repeating: "x", count: 64 * 1024 - 1)
+            try write(prefix + "🪩over\n" + prefix + "\rstill on this line\nnext\r\n", to: url)
+            let view = try LogFileTail(url: url).poll()
+            XCTAssertEqual(view.lines, [prefix + " … [line truncated]",
+                                        prefix + "\r … [line truncated]", "next"])
+        }
+    }
+
+    func testClippingKeepsReplacementGlyphForInvalidUTF8AtBoundary() throws {
+        try withFile { url in
+            let prefix = String(repeating: "x", count: 64 * 1024 - 1)
+            try (Data(prefix.utf8) + Data([0xE2, 0x41, 10])).write(to: url)
+            XCTAssertEqual(try LogFileTail(url: url).poll().lines, [prefix + "� … [line truncated]"])
+        }
+    }
 }
