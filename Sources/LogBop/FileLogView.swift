@@ -142,8 +142,13 @@ struct FileLogView: View {
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
         } else if !session.entries.isEmpty {
-            ContentUnavailableView("No matching entries", systemImage: "line.3.horizontal.decrease.circle",
-                                   description: Text("Adjust your search or filters."))
+            ContentUnavailableView {
+                Label("No matching entries", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text("Adjust your search or filters.")
+            } actions: {
+                Button("Reset Filters", action: resetFilters)
+            }
         } else {
             switch session.status {
             case .opening, .reading:
@@ -207,6 +212,15 @@ struct FileLogView: View {
         if let selection, selectedEntry == nil { self.selection = nil; expanded.remove(selection) }
         if let first = session.entries.first?.id { expanded = expanded.filter { $0 >= first } }
         filter.update(session.entries, revision: session.revision, captureID: session.captureID, query: query)
+    }
+
+    private func resetFilters() {
+        var reset = query
+        reset.text = ""
+        reset.logger = ""
+        reset.loggerIsExact = false
+        reset.levels = Set(LogLevel.allCases)
+        query = reset
     }
 
     private func copy(_ text: String) {
