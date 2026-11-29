@@ -44,17 +44,25 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
     var expanded: Bool
     var toggle: () -> Void
+    var loggerWidth: CGFloat
 
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
+        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, toggle: toggle)
+    }
+
+    init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
+         loggerWidth: CGFloat, toggle: @escaping () -> Void) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
+        self.loggerWidth = loggerWidth
         self.toggle = toggle
     }
 
@@ -68,22 +76,30 @@ public struct LogRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(width: Self.timeColumnWidth, alignment: .leading)
-                    Text(entry.level.label)
-                        .font(.system(.caption2, design: .monospaced).weight(.bold))
-                        .foregroundStyle(entry.level.color)
-                        .frame(width: 44, alignment: .leading)
+                    severity
+                        .frame(width: 47, alignment: .leading)
                     // Truncate at the head: the class name is the useful end of a logger.
                     Text(entry.shortLogger)
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.head)
-                        .frame(width: 230, alignment: .leading)
+                        .frame(width: loggerWidth, alignment: .leading)
                         .help(entry.logger + " · [" + entry.thread + "]")
+                } else if entry.level != .unknown {
+                    if differentiateWithoutColor {
+                        severity
+                    } else {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(entry.level.color)
+                            .frame(width: 3, height: 12)
+                            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
+                    }
                 }
                 Text(highlighted(entry.message))
-                    .foregroundStyle(entry.level >= .warn ? entry.level.color : .primary)
+                    .font(.system(.callout, design: .monospaced))
                     .lineLimit(wrap ? nil : 1)
                     .textSelection(.enabled)
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
                 if !entry.details.isEmpty {
                     Button(action: toggle) {
@@ -118,6 +134,17 @@ public struct LogRow: View {
             }
         }
         .padding(.vertical, 1)
+    }
+
+    private var severity: some View {
+        Text(entry.level.label)
+            .font(.system(.caption2, design: .monospaced).weight(.bold))
+            .lineLimit(1)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .background(entry.level.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
     /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
