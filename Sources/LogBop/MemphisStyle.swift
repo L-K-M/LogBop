@@ -138,7 +138,8 @@ private struct MemphisArtwork: View {
             let sun = Path(ellipseIn: sunRect)
             context.fill(sun, with: .color(yellow))
             context.stroke(sun, with: .color(ink), lineWidth: max(2, width * 0.012))
-            let zigzagY = height * 0.27
+            let zigzagWidth = max(3, width * 0.02)
+            let zigzagY = max(height * 0.27, tile * 4 + height * 0.055 + zigzagWidth / 2)
             let zigzag = Path { path in
                 path.addLines([CGPoint(x: width * 0.11, y: zigzagY),
                                CGPoint(x: width * 0.16, y: zigzagY - height * 0.055),
@@ -146,9 +147,9 @@ private struct MemphisArtwork: View {
                                CGPoint(x: width * 0.27, y: zigzagY - height * 0.055),
                                CGPoint(x: width * 0.33, y: zigzagY)])
             }
-            context.stroke(zigzag, with: .color(pink), style: StrokeStyle(lineWidth: max(3, width * 0.02), lineCap: .round, lineJoin: .round))
+            context.stroke(zigzag, with: .color(pink), style: StrokeStyle(lineWidth: zigzagWidth, lineCap: .round, lineJoin: .round))
 
-            let panel = CGRect(x: width * 0.15, y: height * 0.51, width: width * 0.65, height: height * 0.43)
+            let panel = CGRect(x: width * 0.15, y: height * 0.30, width: width * 0.65, height: height * 0.46)
             context.fill(Path(roundedRect: panel.offsetBy(dx: width * 0.033, dy: height * 0.04), cornerRadius: 12), with: .color(pink))
             context.fill(Path(roundedRect: panel, cornerRadius: 12), with: .color(ink))
             for (index, line) in [(0.43, aqua), (0.58, yellow), (0.31, pink)].enumerated() {
