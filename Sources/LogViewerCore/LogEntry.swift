@@ -46,8 +46,13 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     public var isStructured: Bool
     private var originalHeader: String?
 
+    /// The level token exactly as logged, e.g. "WARNING" or "VERBOSE".
+    /// Empty when the entry carries no level token of its own.
+    public var levelToken: String
+
     public init(id: Int, timestamp: String = "", level: LogLevel = .unknown, thread: String = "", logger: String = "",
-                message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil) {
+                message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil,
+                levelToken: String = "") {
         self.id = id
         self.timestamp = timestamp
         self.level = level
@@ -57,6 +62,7 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.details = details
         self.isStructured = isStructured
         self.originalHeader = originalHeader
+        self.levelToken = levelToken
     }
 
     /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
@@ -67,8 +73,50 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     }
 
     /// Time of day part of the timestamp ("14:23:45.123").
+    ///
+    /// The `HH:mm:ss` run is located rather than sliced at a fixed width, so
+    /// timestamps that are not AEM's `dd.MM.yyyy HH:mm:ss.SSS` keep their
+    /// leading digit instead of losing it (`2026-10-09T14:23:45.123Z` →
+    /// `14:23:45.123`, not `4:23:45.123Z`). A fractional part is kept; a zone
+    /// suffix is not, because the column shows local wall-clock time.
     public var timeOfDay: String {
-        timestamp.count >= 23 ? String(timestamp.suffix(12)) : timestamp
+        guard let start = Self.timeOfDayStart(in: timestamp) else { return timestamp }
+        var end = timestamp.index(start, offsetBy: 8)
+        if end < timestamp.endIndex, timestamp[end] == "." {
+            var cursor = timestamp.index(after: end)
+            while cursor < timestamp.endIndex, timestamp[cursor].isNumber {
+                cursor = timestamp.index(after: cursor)
+            }
+            if cursor > timestamp.index(after: end) { end = cursor }
+        }
+        return String(timestamp[start..<end])
+    }
+
+    /// Index of the first `HH:mm:ss` run, or nil when the timestamp has none.
+    private static func timeOfDayStart(in text: String) -> String.Index? {
+        var index = text.startIndex
+        while index < text.endIndex {
+            if let start = matchTimeOfDay(at: index, in: text) { return start }
+            index = text.index(after: index)
+        }
+        return nil
+    }
+
+    /// Index of a `HH:mm:ss` run starting exactly at `from`, or nil.
+    private static func matchTimeOfDay(at from: String.Index, in text: String) -> String.Index? {
+        var index = from
+        func digit() -> Bool {
+            guard index < text.endIndex, text[index].isNumber else { return false }
+            index = text.index(after: index)
+            return true
+        }
+        func colon() -> Bool {
+            guard index < text.endIndex, text[index] == ":" else { return false }
+            index = text.index(after: index)
+            return true
+        }
+        guard digit(), digit(), colon(), digit(), digit(), colon(), digit(), digit() else { return nil }
+        return from
     }
 
     public var fullText: String {
@@ -76,7 +124,10 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     }
 
     public var headerLine: String {
-        originalHeader ?? (isStructured ? "\(timestamp) *\(level.label)* [\(thread)] \(logger) \(message)" : message)
+        // The token is echoed exactly as logged so `*WARNING*` does not become
+        // `*WARN*` and `*VERBOSE*` does not become `*—*` in copied text.
+        let token = levelToken.isEmpty ? level.label : levelToken
+        return originalHeader ?? (isStructured ? "\(timestamp) *\(token)* [\(thread)] \(logger) \(message)" : message)
     }
 
     fileprivate var retainedTextBytes: Int {
@@ -130,6 +181,7 @@ public enum AEMLogLine {
     public struct Header: Equatable {
         public var timestamp: String
         public var level: LogLevel
+        public var levelToken: String
         public var thread: String
         public var logger: String
         public var message: String
@@ -147,6 +199,10 @@ public enum AEMLogLine {
         while index < levelEnd && bytes[index] != 42 { index += 1 }
         guard index < levelEnd else { return nil }
         let level = LogLevel(token: Substring(decoding: bytes[25..<index], as: UTF8.self))
+        // Keep the token exactly as logged: `WARNING`, `SEVERE` and `VERBOSE`
+        // must survive into copied text instead of collapsing to `WARN`,
+        // `ERROR` and `—`.
+        let token = String(decoding: bytes[25..<index], as: UTF8.self)
         index += 1
         guard index + 1 < bytes.count, bytes[index] == 32, bytes[index + 1] == 91 else { return nil }
         index += 2
@@ -165,7 +221,7 @@ public enum AEMLogLine {
         while index < bytes.count && bytes[index] != 32 { index += 1 }
         let logger = String(decoding: bytes[loggerStart..<index], as: UTF8.self)
         let message = index < bytes.count ? String(decoding: bytes[(index + 1)...], as: UTF8.self) : ""
-        return Header(timestamp: String(decoding: bytes[0..<23], as: UTF8.self), level: level,
+        return Header(timestamp: String(decoding: bytes[0..<23], as: UTF8.self), level: level, levelToken: token,
                       thread: thread, logger: logger, message: message)
     }
 
@@ -277,7 +333,7 @@ public struct LogAccumulator: Sendable {
                 if let last = flush() { finalized.append(last) }
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
-                             originalHeader: format == .automatic ? line : nil))
+                             originalHeader: format == .automatic ? line : nil, levelToken: header.levelToken))
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
                 if entries[last].details.count < maximumDetailLines {
@@ -394,17 +450,33 @@ public struct LogQuery: Equatable, Sendable {
         if !levels.contains(entry.level) { return false }
         if !matchesLogger(entry.logger) { return false }
         guard !text.isEmpty else { return true }
-        if !isRegex {
-            let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
-            if entry.message.range(of: text, options: options) != nil || entry.thread.range(of: text, options: options) != nil
-                || entry.logger.range(of: text, options: options) != nil { return true }
-            return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
+        if isRegex {
+            guard let regex = compiled ?? self.regex else { return false }
+            return matchesFields(of: entry) { field in
+                regex.firstMatch(in: field, range: NSRange(field.startIndex..., in: field)) != nil
+            }
         }
-        guard let regex = compiled ?? self.regex else { return false }
-        func test(_ value: String) -> Bool {
-            regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+        let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
+        return matchesFields(of: entry) { field in
+            field.range(of: text, options: options) != nil
         }
-        return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+    }
+
+    /// Runs `test` over every field a query is allowed to match.
+    ///
+    /// The field list is shared by literal and regex matching so the two modes
+    /// cannot disagree about what a query means: before this, a literal search
+    /// for `09.10.2026` found nothing while the same text with `.*` enabled
+    /// matched, because regex tested the whole reconstructed header line.
+    ///
+    /// Timestamp and level token are only searched for structured entries, so a
+    /// plain-text row that merely mentions "ERROR" is not treated as one.
+    /// Every field here is either rendered in the row or offered in its
+    /// tooltip, so a hit has somewhere to show up.
+    func matchesFields(of entry: LogEntry, _ test: (String) -> Bool) -> Bool {
+        if test(entry.message) || test(entry.thread) || test(entry.logger) { return true }
+        if entry.isStructured, test(entry.timestamp) || test(entry.levelToken) { return true }
+        return includeDetails && entry.details.contains(where: test)
     }
 
     func matchesLogger(_ name: String) -> Bool {

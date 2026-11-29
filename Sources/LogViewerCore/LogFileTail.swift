@@ -29,6 +29,10 @@ public final class LogFileTail {
     private var anchor = Data()
     private var fragment = Data()
     private var skipLeadingFragment = false
+    /// Cleared after the first bytes of a newly attached file have been read,
+    /// so a UTF-8 BOM is dropped once per file instead of being kept in the
+    /// first captured line.
+    private var skipByteOrderMark = false
 
     private struct Identity: Equatable {
         var device: dev_t
@@ -106,6 +110,8 @@ public final class LogFileTail {
         anchor.removeAll(keepingCapacity: true)
         fragment.removeAll(keepingCapacity: true)
         skipLeadingFragment = start.partial
+        // Only a capture that really begins at byte zero can start with a BOM.
+        skipByteOrderMark = start.offset == 0
         update.omittedOlderLines = start.offset > 0
     }
 
@@ -155,15 +161,30 @@ public final class LogFileTail {
                     skipLeadingFragment = false
                 } else {
                     appendFragment(data[start..<index])
+                    dropByteOrderMarkIfNeeded()
                     update.lines.append(fragmentText ?? "")
                 }
                 fragment.removeAll(keepingCapacity: true)
                 start = index + 1
             }
             if !skipLeadingFragment { appendFragment(data[start...]) }
+            dropByteOrderMarkIfNeeded()
         }
+        // The batch cap bounds the work per poll, not what the caller learns
+        // about a line that is still growing: report the partial line too.
         update.atEnd = false
-        update.fragment = nil
+        update.fragment = fragmentText
+    }
+
+    /// Drops one leading UTF-8 BOM from the first bytes of a newly attached
+    /// file, so the first captured line does not start with an invisible
+    /// U+FEFF (and, in automatic format, does not fail header parsing).
+    private func dropByteOrderMarkIfNeeded() {
+        guard skipByteOrderMark else { return }
+        skipByteOrderMark = false
+        guard fragment.count >= 3, fragment[fragment.startIndex] == 0xEF,
+              fragment[fragment.startIndex + 1] == 0xBB, fragment[fragment.startIndex + 2] == 0xBF else { return }
+        fragment.removeFirst(3)
     }
 
     private func appendFragment(_ data: Data) {
