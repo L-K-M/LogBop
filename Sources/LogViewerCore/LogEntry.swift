@@ -113,11 +113,16 @@ public enum AEMLogLine {
     }
 
     public static func parse(_ line: String) -> Header? {
-        let bytes = Array(line.utf8)
-        guard bytes.count >= 27, isTimestamp(bytes), bytes[23] == 32, bytes[24] == 42 else { return nil }
+        var line = line
+        return line.withUTF8(parseHeader)
+    }
+
+    private static func parseHeader(_ bytes: UnsafeBufferPointer<UInt8>) -> Header? {
+        guard bytes.count >= 27, bytes[23] == 32, bytes[24] == 42, isTimestamp(bytes) else { return nil }
         var index = 25
-        while index < bytes.count && bytes[index] != 42 { index += 1 }
-        guard index < bytes.count, index - 25 <= 8 else { return nil }
+        let levelEnd = min(bytes.count, index + 9)
+        while index < levelEnd && bytes[index] != 42 { index += 1 }
+        guard index < levelEnd else { return nil }
         let level = LogLevel(token: Substring(decoding: bytes[25..<index], as: UTF8.self))
         index += 1
         guard index + 1 < bytes.count, bytes[index] == 32, bytes[index + 1] == 91 else { return nil }
@@ -141,14 +146,15 @@ public enum AEMLogLine {
                       thread: thread, logger: logger, message: message)
     }
 
-    static func isTimestamp(_ bytes: [UInt8]) -> Bool {
+    private static func isTimestamp(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
         // dd.MM.yyyy HH:mm:ss.SSS
-        let separators: [Int: UInt8] = [2: 46, 5: 46, 10: 32, 13: 58, 16: 58, 19: 46]
         for position in 0..<23 {
-            if let separator = separators[position] {
-                if bytes[position] != separator { return false }
-            } else if !(48...57).contains(bytes[position]) {
-                return false
+            let byte = bytes[position]
+            switch position {
+            case 2, 5, 19: guard byte == 46 else { return false }
+            case 10: guard byte == 32 else { return false }
+            case 13, 16: guard byte == 58 else { return false }
+            default: guard (48...57).contains(byte) else { return false }
             }
         }
         return true
