@@ -2,6 +2,30 @@ import LogViewerCore
 import XCTest
 
 final class AutomaticParsingTests: XCTestCase {
+    func testTraceMetadataRecognizesWhitespaceAndIgnoresSuppressedCauses() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [
+            "ERROR: failed", "  at example.App.run(App.java:1)", "  Caused by: middle",
+            "  Caused by: innermost", "\tSuppressed: ignored", "\tCaused by: suppressed cause",
+        ])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertTrue(entry.hasStackTrace)
+        XCTAssertEqual(entry.rootCause, "innermost")
+        XCTAssertEqual(entry.omittedDetailCount, 0)
+    }
+
+    func testTraceRetentionReportsOmissionsAcrossBatchesWithoutChangingRawText() throws {
+        var capture = LogAccumulator(format: .automatic)
+        let frame = "  at example.App.run(App.java:1)"
+        capture.append(lines: ["ERROR: failed"] + Array(repeating: frame, count: 400))
+        capture.append(lines: [frame, frame, "INFO: ready"])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertEqual(entry.details.count, 400)
+        XCTAssertEqual(entry.omittedDetailCount, 2)
+        XCTAssertEqual(entry.fullText, (["ERROR: failed"] + Array(repeating: frame, count: 400)).joined(separator: "\n"))
+        XCTAssertEqual(capture.entries.last?.omittedDetailCount, 0)
+    }
+
     func testMixedFileKeepsSeparatePlainEntriesAndOriginalHeaders() {
         var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic))
         let header = "09.10.2026 14:23:45.123 *FATAL* [main] com.example.App Failed"
