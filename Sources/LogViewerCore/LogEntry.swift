@@ -93,7 +93,7 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
 
     public var hasStackTrace: Bool { details.contains { $0.hasPrefix("\tat ") || $0.hasPrefix("    at ") } }
 
-    /// Parses the logged timestamp in the container's time zone.
+    /// Parses an AEM timestamp in the source's time zone, defaulting to Europe/Zurich.
     public func date(in timeZone: TimeZone = TimeZone(identifier: "Europe/Zurich") ?? .current) -> Date? {
         LogTimestamp.parse(timestamp, timeZone: timeZone)
     }
@@ -156,29 +156,57 @@ public enum AEMLogLine {
 }
 
 public enum LogTimestamp {
-    /// Fast civil-date conversion for "dd.MM.yyyy HH:mm:ss.SSS".
+    /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
     public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
-        let digits = text.utf8.map { Int($0) - 48 }
-        guard digits.count >= 19 else { return nil }
-        func number(_ start: Int, _ length: Int) -> Int {
-            (start..<(start + length)).reduce(0) { $0 * 10 + digits[$1] }
+        var text = text
+        return text.withUTF8 { bytes in
+            guard bytes.count == 19 || bytes.count == 23,
+                  bytes[2] == 46, bytes[5] == 46, bytes[10] == 32,
+                  bytes[13] == 58, bytes[16] == 58 else { return nil }
+
+            func number(_ range: Range<Int>) -> Int? {
+                var value = 0
+                for byte in bytes[range] {
+                    guard (48...57).contains(byte) else { return nil }
+                    value = value * 10 + Int(byte - 48)
+                }
+                return value
+            }
+
+            guard let day = number(0..<2), let month = number(3..<5), let year = number(6..<10),
+                  let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
+                  year > 0, (1...12).contains(month), (0..<24).contains(hour),
+                  (0..<60).contains(minute), (0..<60).contains(second),
+                  (1...daysInMonth(month, year: year)).contains(day) else { return nil }
+            var millis = 0
+            if bytes.count == 23 {
+                guard bytes[19] == 46, let fraction = number(20..<23) else { return nil }
+                millis = fraction
+            }
+
+            // Days from civil (Howard Hinnant's algorithm).
+            let y = month <= 2 ? year - 1 : year
+            let era = y / 400
+            let yoe = y - era * 400
+            let mp = (month + 9) % 12
+            let doy = (153 * mp + 2) / 5 + day - 1
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            let days = era * 146097 + doe - 719468
+            let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
+            let guess = Date(timeIntervalSince1970: local)
+            let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
+            return Date(timeIntervalSince1970: local - Double(offset))
         }
-        let day = number(0, 2), month = number(3, 2), year = number(6, 4)
-        let hour = number(11, 2), minute = number(14, 2), second = number(17, 2)
-        let millis = digits.count >= 23 ? number(20, 3) : 0
-        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
-        // Days from civil (Howard Hinnant's algorithm).
-        let y = month <= 2 ? year - 1 : year
-        let era = (y >= 0 ? y : y - 399) / 400
-        let yoe = y - era * 400
-        let mp = (month + 9) % 12
-        let doy = (153 * mp + 2) / 5 + day - 1
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        let days = era * 146097 + doe - 719468
-        let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
-        let guess = Date(timeIntervalSince1970: local)
-        let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
-        return Date(timeIntervalSince1970: local - Double(offset))
+    }
+
+    private static func daysInMonth(_ month: Int, year: Int) -> Int {
+        switch month {
+        case 2:
+            let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+            return leap ? 29 : 28
+        case 4, 6, 9, 11: return 30
+        default: return 31
+        }
     }
 }
 
