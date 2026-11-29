@@ -14,10 +14,15 @@ final class AEMLogLineTests: XCTestCase {
     }
 
     func testRejectsMalformedCandidatesAndAcceptsAnEmptyMessage() throws {
+        XCTAssertNil(AEMLogLine.parse(""))
+        XCTAssertNil(AEMLogLine.parse("09.10.2026 14:23:45.123 *"))
         XCTAssertNil(AEMLogLine.parse("09/10/2026 14:23:45.123 *INFO* [main] logger message"))
         XCTAssertNil(AEMLogLine.parse("09.10.2026 14:23:45.123 *LONGLEVEL* [main] logger message"))
         XCTAssertNil(AEMLogLine.parse("09.10.2026 14:23:45.123 *INFO* [main [nested] logger message"))
         let header = try XCTUnwrap(AEMLogLine.parse("09.10.2026 14:23:45.123 *INFO* [main] logger"))
         XCTAssertEqual(header.message, "")
+
+        let boundedLevel = try XCTUnwrap(AEMLogLine.parse("09.10.2026 14:23:45.123 *WARNINGX* [main] logger"))
+        XCTAssertEqual(boundedLevel.level, .unknown)
     }
 }
