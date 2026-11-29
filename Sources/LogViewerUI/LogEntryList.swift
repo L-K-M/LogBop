@@ -38,11 +38,18 @@ public struct LogEntryList<TailMarker: View>: View {
     }
 
     public var body: some View {
+        GeometryReader { geometry in
+            list(loggerWidth: min(230, max(70, geometry.size.width * 0.2)))
+        }
+    }
+
+    private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
-        ScrollViewReader { proxy in
+        return ScrollViewReader { proxy in
             List(entries, selection: $selection) { entry in
-                LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id)) {
+                LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
+                       loggerWidth: loggerWidth) {
                     if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
                 }
                 .overlay(alignment: .bottomLeading) {
