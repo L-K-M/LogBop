@@ -352,9 +352,19 @@ while the *viewer* surface becomes quieter (see 3.4).
 
 ## 7. What this pass implements
 
-1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 1.9, 2.2, 2.3, 3.1, 3.3, 4.1, 4.2, 4.3,
-4.4, 5.1, 5.2, 5.3, 5.4 — each as its own commit on one branch with
-tests where the behaviour is deterministic.
+Implemented in PR #67, each as its own commit on one branch:
+
+1.1, 1.2, 1.3, 1.4, 1.5, 1.6 (Escape clears the field), 1.8, 1.9, 2.2, 3.1, 3.3,
+4.1, 4.2, 4.3, 4.4 (follow, wrap, jump-to-latest and text size), 5.2, 5.3.
+
+Not implemented, left in the backlog: 3.2 (toolbar), 2.3 (follow-bridge
+pre-check), 5.1 (selection and focus states), 5.4 (severity palette — the
+palette-aware severity idea already appears in ANALYSIS.md).
+
+PRs #12–#66 from other passes were all still open when this pass ran; only
+#1–#11 and #64 are merged. Several items above therefore duplicate open work
+from other passes rather than merged work. The consolidated ANALYSIS.md records
+that, so nobody redoes it.
 
 ## 8. Findings checked and dismissed
 
