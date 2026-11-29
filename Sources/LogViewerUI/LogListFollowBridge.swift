@@ -13,6 +13,7 @@ struct LogListFollowBridge: NSViewRepresentable {
     var tailID: Int?
     var tailLayout: TailLayout
     var captureID: UUID
+    var jumpRequest: Int
     var fallback: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -28,7 +29,8 @@ struct LogListFollowBridge: NSViewRepresentable {
         context.coordinator.configure(marker: marker,
                                       configuration: .init(diagnostics: diagnostics,
                                                            enabled: enabled, count: expectedCount,
-                                                           tailID: tailID, tailLayout: tailLayout, captureID: captureID),
+                                                           tailID: tailID, tailLayout: tailLayout, captureID: captureID,
+                                                           jumpRequest: jumpRequest),
                                       fallback: fallback)
     }
 
@@ -68,11 +70,16 @@ struct LogListFollowBridge: NSViewRepresentable {
         var tailID: Int?
         var tailLayout: TailLayout
         var captureID: UUID
+        /// Bumped by an explicit "jump to latest". Without it a jump while
+        /// already following changes nothing the bridge can observe — the row
+        /// count and tail ID are unchanged — so the scroll never happens.
+        var jumpRequest: Int
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.diagnostics?.interval == rhs.diagnostics?.interval && lhs.enabled == rhs.enabled
                 && lhs.count == rhs.count && lhs.tailID == rhs.tailID
                 && lhs.tailLayout == rhs.tailLayout && lhs.captureID == rhs.captureID
+                && lhs.jumpRequest == rhs.jumpRequest
         }
 
         var needsFollow: Bool { enabled && count > 0 && tailID != nil }
