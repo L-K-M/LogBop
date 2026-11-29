@@ -310,6 +310,7 @@ public struct LogQuery: Equatable, Sendable {
     public var caseSensitive = false
     public var levels: Set<LogLevel> = Set(LogLevel.allCases)
     public var logger = ""
+    public var loggerIsExact = false
     public var includeDetails = true
 
     public init(text: String = "", isRegex: Bool = false, levels: Set<LogLevel> = Set(LogLevel.allCases), logger: String = "") {
@@ -332,7 +333,7 @@ public struct LogQuery: Equatable, Sendable {
 
     public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
         if !levels.contains(entry.level) { return false }
-        if !logger.isEmpty && !entry.logger.localizedCaseInsensitiveContains(logger) { return false }
+        if !matchesLogger(entry.logger) { return false }
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
@@ -345,5 +346,9 @@ public struct LogQuery: Equatable, Sendable {
             regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
         }
         return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+    }
+
+    func matchesLogger(_ name: String) -> Bool {
+        logger.isEmpty || (loggerIsExact ? name == logger : name.localizedCaseInsensitiveContains(logger))
     }
 }
