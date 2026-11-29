@@ -69,23 +69,37 @@ public struct LogRow: View {
     var expanded: Bool
     var toggle: () -> Void
     var loggerWidth: CGFloat
+    /// Shown above the row when the entry starts a new calendar day.
+    var dateSeparator: String?
 
-    public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
-        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, toggle: toggle)
+    public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void,
+                dateSeparator: String? = nil) {
+        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230,
+                  toggle: toggle, dateSeparator: dateSeparator)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, toggle: @escaping () -> Void) {
+         loggerWidth: CGFloat, toggle: @escaping () -> Void, dateSeparator: String? = nil) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
         self.toggle = toggle
+        self.dateSeparator = dateSeparator
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if let dateSeparator {
+                Text(dateSeparator)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary.opacity(0.4), in: Capsule())
+                    .accessibilityAddTraits(.isHeader)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if entry.isStructured {
                     // Fixed columns keep level, logger and message aligned from row to row.

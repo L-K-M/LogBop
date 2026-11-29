@@ -62,4 +62,10 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+
+    func testDayLabelUsesTheTimestampDateAndIsNilForPlainRows() {
+        let dated = LogEntry(id: 0, timestamp: "09.10.2026 14:23:45.123", message: "x")
+        XCTAssertEqual(dated.dayLabel, "09.10.2026")
+        XCTAssertNil(LogEntry(id: 1, message: "plain").dayLabel)
+    }
 }

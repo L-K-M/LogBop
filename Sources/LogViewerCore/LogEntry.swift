@@ -71,6 +71,11 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         timestamp.count >= 23 ? String(timestamp.suffix(12)) : timestamp
     }
 
+    /// Date part of the timestamp ("09.10.2026"), or nil for plain rows.
+    public var dayLabel: String? {
+        timestamp.count >= 10 ? String(timestamp.prefix(10)) : nil
+    }
+
     public var fullText: String {
         ([headerLine] + details).joined(separator: "\n")
     }

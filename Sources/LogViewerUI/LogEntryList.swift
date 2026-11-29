@@ -46,10 +46,11 @@ public struct LogEntryList<TailMarker: View>: View {
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
+        let separators = dateSeparators()
         return ScrollViewReader { proxy in
             List(entries, selection: $selection) { entry in
                 LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                       loggerWidth: loggerWidth) {
+                       loggerWidth: loggerWidth, dateSeparator: separators[entry.id]) {
                     if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -81,5 +82,20 @@ public struct LogEntryList<TailMarker: View>: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+
+    /// Date labels for entries that start a new day, keyed by entry ID.
+    /// Only structured entries carry a timestamp; plain rows keep the
+    /// previous day so a mixed file still reads in order.
+    private func dateSeparators() -> [LogEntry.ID: String] {
+        var separators: [LogEntry.ID: String] = [:]
+        var lastDate = ""
+        for entry in entries {
+            guard let date = entry.dayLabel else { continue }
+            guard date != lastDate else { continue }
+            separators[entry.id] = date
+            lastDate = date
+        }
+        return separators
     }
 }
