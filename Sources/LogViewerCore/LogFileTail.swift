@@ -92,7 +92,9 @@ public final class LogFileTail {
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { throw failure(errno) }
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
-        let start = try historyStart(in: handle, end: UInt64(info.st_size))
+        // The history limit applies to data that predates this capture.
+        // Every byte in an observed replacement belongs to the live stream.
+        let start = file == nil ? try historyStart(in: handle, end: UInt64(info.st_size)) : (offset: UInt64(0), partial: false)
         try handle.seek(toOffset: start.offset)
 
         if file != nil {
