@@ -13,6 +13,7 @@ public struct LogEntryList<TailMarker: View>: View {
     @Binding var selection: LogEntry.ID?
     @Binding var expanded: Set<LogEntry.ID>
     let onCopy: (LogEntry) -> Void
+    let onCopyContext: (LogEntry) -> Void
     let onFilterLogger: (String) -> Void
     let onSearch: (String) -> Void
     let tailMarker: () -> TailMarker
@@ -20,7 +21,8 @@ public struct LogEntryList<TailMarker: View>: View {
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
-                onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
+                onCopy: @escaping (LogEntry) -> Void, onCopyContext: @escaping (LogEntry) -> Void = { _ in },
+                onFilterLogger: @escaping (String) -> Void,
                 onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
         self.captureID = captureID
@@ -32,6 +34,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self._selection = selection
         self._expanded = expanded
         self.onCopy = onCopy
+        self.onCopyContext = onCopyContext
         self.onFilterLogger = onFilterLogger
         self.onSearch = onSearch
         self.tailMarker = tailMarker
@@ -58,6 +61,7 @@ public struct LogEntryList<TailMarker: View>: View {
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
                 .contextMenu {
                     Button("Copy Entry") { onCopy(entry) }
+                    Button("Copy Surrounding Entries") { onCopyContext(entry) }
                     if !entry.logger.isEmpty {
                         Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
                     }

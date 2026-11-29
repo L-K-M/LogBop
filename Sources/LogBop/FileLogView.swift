@@ -43,6 +43,7 @@ struct FileLogView: View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                      follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
                      expanded: $expanded, onCopy: { copy($0.fullText) },
+                    onCopyContext: { copyContext(around: $0) },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }
                          query.logger = $0
@@ -213,6 +214,17 @@ struct FileLogView: View {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+
+    /// Copies a bounded window of the full session around `entry`, including
+    /// rows that the current filter hides.
+    private func copyContext(around entry: LogEntry) {
+        let entries = session.entries
+        let index = LogProjection.lowerBound(entries, id: entry.id)
+        guard index < entries.count, entries[index].id == entry.id else { return }
+        let start = max(0, index - 5)
+        let end = min(entries.count, index + 6)
+        copy(entries[start..<end].map(\.fullText).joined(separator: "\n"))
     }
 
     private var canExport: Bool {
