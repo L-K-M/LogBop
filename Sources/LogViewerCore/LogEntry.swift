@@ -381,11 +381,19 @@ public struct LogQuery: Equatable, Sendable {
 
     public var isEmpty: Bool { text.isEmpty && logger.isEmpty && levels.count == LogLevel.allCases.count }
 
-    /// Compiled matcher; nil when the regex is invalid.
+    private let regexCache = RegexCache()
+
+    /// Compiled matcher; nil when the regex is invalid. Compiled once per pattern.
     public var regex: NSRegularExpression? {
         guard !text.isEmpty else { return nil }
-        let pattern = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
-        return try? NSRegularExpression(pattern: pattern, options: caseSensitive ? [] : [.caseInsensitive])
+        return regexCache.regularExpression(for: isRegex ? text : NSRegularExpression.escapedPattern(for: text),
+                                            caseSensitive: caseSensitive)
+    }
+
+    public static func == (lhs: LogQuery, rhs: LogQuery) -> Bool {
+        lhs.text == rhs.text && lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
+            && lhs.levels == rhs.levels && lhs.logger == rhs.logger && lhs.loggerIsExact == rhs.loggerIsExact
+            && lhs.includeDetails == rhs.includeDetails
     }
 
     public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
@@ -409,5 +417,22 @@ public struct LogQuery: Equatable, Sendable {
 
     func matchesLogger(_ name: String) -> Bool {
         logger.isEmpty || (loggerIsExact ? name == logger : name.localizedCaseInsensitiveContains(logger))
+    }
+}
+
+private final class RegexCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pattern: String?
+    private var caseSensitive = false
+    private var expression: NSRegularExpression?
+
+    func regularExpression(for pattern: String, caseSensitive: Bool) -> NSRegularExpression? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard self.pattern != pattern || self.caseSensitive != caseSensitive else { return expression }
+        expression = try? NSRegularExpression(pattern: pattern, options: caseSensitive ? [] : [.caseInsensitive])
+        self.pattern = pattern
+        self.caseSensitive = caseSensitive
+        return expression
     }
 }
