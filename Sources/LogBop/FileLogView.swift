@@ -47,8 +47,12 @@ struct FileLogView: View {
                          guard !$0.isEmpty else { return }
                          query.logger = $0
                          query.loggerIsExact = true
-                     }, onSearch: {
-                         query.text = $0
+                     }, onSearch: { message in
+                         // Search the whole message in literal mode: a 60
+                         // character prefix silently narrowed the query and a
+                         // leftover regex mode could turn it into a syntax
+                         // error.
+                         query.text = message
                          query.isRegex = false
                      }) {
             EmptyView()
@@ -100,7 +104,7 @@ struct FileLogView: View {
             }
             HStack(spacing: 10) {
                 LogLevelFilter(levels: $query.levels, counts: session.counts, showsUnknown: true,
-                               countScope: "Counts cover up to 20,000 of the most recent entries.")
+                               countScope: "Counts cover the newest 20,000 retained entries. Hover a button for the exact number.")
                 TextField("Logger", text: Binding(get: { query.logger }, set: {
                     guard $0 != query.logger else { return }
                     query.logger = $0

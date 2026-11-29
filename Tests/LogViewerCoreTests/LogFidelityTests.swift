@@ -127,4 +127,19 @@ final class LogFidelityTests: XCTestCase {
         // The message itself carries the word, so this is a message hit.
         XCTAssertEqual(projection.entries.map(\.id), [0])
     }
+
+    func testShortLoggerKeepsTheIdentifyingSegments() {
+        func short(_ logger: String) -> String {
+            LogEntry(id: 0, logger: logger, message: "m").shortLogger
+        }
+        XCTAssertEqual(short(""), "")
+        XCTAssertEqual(short("App"), "App")
+        XCTAssertEqual(short("com.App"), "com.App")
+        XCTAssertEqual(short("com.example.App"), "c.e.App")
+        XCTAssertEqual(short("com.example.orders.OrderService"), "…orders.OrderService")
+        XCTAssertEqual(short("org.apache.sling.engine.impl.SlingRequestProcessorImpl"),
+                       "…impl.SlingRequestProcessorImpl")
+        // A trailing dot is not a segment of its own.
+        XCTAssertEqual(short("a.b.c."), "a.b.c")
+    }
 }

@@ -65,11 +65,19 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.levelToken = levelToken
     }
 
-    /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
+    /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "…impl.SlingRequestProcessorImpl"
+    ///
+    /// Only the last two segments carry the identifying name. Abbreviating
+    /// every leading segment produced `o.a.s.e.i.SlingRequestProcessorImpl`,
+    /// which filled the column and then head-truncated to
+    /// `....e.i.SlingRequestProcessorImpl` — noise plus a lost name.
     public var shortLogger: String {
         let parts = logger.split(separator: ".")
-        guard parts.count > 2 else { return logger }
-        return parts.dropLast().map { String($0.prefix(1)) }.joined(separator: ".") + "." + parts.last!
+        switch parts.count {
+        case 0, 1, 2: return logger
+        case 3: return "\(parts[0].prefix(1)).\(parts[1].prefix(1)).\(parts[2])"
+        default: return "…" + parts.suffix(2).joined(separator: ".")
+        }
     }
 
     /// Time of day part of the timestamp ("14:23:45.123").

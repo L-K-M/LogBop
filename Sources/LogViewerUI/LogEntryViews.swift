@@ -43,6 +43,7 @@ public struct LogLevelFilter: View {
                     .strikethrough(!active)
                 if count > 0 {
                     Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                        .help(count > 999 ? "\(count) entries" : "")
                 }
             }
             .padding(.horizontal, 6)
