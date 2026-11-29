@@ -89,7 +89,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func showWelcome(_ sender: Any?) {
-        if let welcome { welcome.makeKeyAndOrderFront(nil); return }
+        if let welcome {
+            welcome.deminiaturize(nil)
+            welcome.makeKeyAndOrderFront(nil)
+            return
+        }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: MemphisWelcome.size),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "LogBop"
