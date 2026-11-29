@@ -73,7 +73,8 @@ public struct LogEntryList<TailMarker: View>: View {
             }
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
-                                    tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0),
+                                    tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0,
+                                                      messageByteCount: tail?.message.utf8.count ?? 0),
                                     captureID: captureID) {
                     if let tail { proxy.scrollTo(tail.id, anchor: .bottom) }
                 }

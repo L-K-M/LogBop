@@ -59,6 +59,10 @@ struct LogListFollowBridge: NSViewRepresentable {
         var wrap: Bool
         var expanded: Bool
         var detailsCount: Int
+        /// Proxy for a provisional tail message growing taller while retaining
+        /// the same entry identity. Exact width-independent measurement is not
+        /// needed because fragments only append bytes before they complete.
+        var messageByteCount: Int
     }
 
     struct Configuration: Equatable {

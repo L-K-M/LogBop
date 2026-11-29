@@ -96,4 +96,63 @@ final class FileLogWorkerTests: XCTestCase {
             XCTAssertEqual(snapshot.display?.accumulator.entries.first?.details, ["  at "])
         }
     }
+
+    func testAEMHeaderFragmentKeepsPreviewIdentityAsItBecomesStructured() async throws {
+        try await withFile { url in
+            try write("09.10.2026 14", to: url)
+            let worker = FileLogWorker(url: url)
+            var snapshot = try await worker.poll()
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0])
+            XCTAssertEqual(snapshot.display?.accumulator.entries.first?.isStructured, false)
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+
+            try append(":23:45.123 *INFO* [worker] com.example.Logger partial message", to: url)
+            snapshot = try await worker.poll()
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0])
+            XCTAssertEqual(snapshot.display?.accumulator.entries.first?.isStructured, true)
+            XCTAssertEqual(snapshot.display?.accumulator.entries.first?.message, "partial message")
+        }
+    }
+
+    func testHiddenCatchUpFragmentKeepsIdentityWhenItCompletes() async throws {
+        try await withFile { url in
+            try write("partial", to: url)
+            let worker = FileLogWorker(url: url)
+            var snapshot = try await worker.poll()
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0])
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+
+            try append(String(repeating: "x", count: 520 * 1024), to: url)
+            snapshot = try await worker.poll()
+            XCTAssertFalse(snapshot.atEnd)
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [])
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.message), [])
+
+            try append("\n", to: url)
+            snapshot = try await worker.poll()
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0])
+            XCTAssertEqual(snapshot.display?.accumulator.entries.first?.message.hasSuffix(" … [line truncated]"), true)
+        }
+    }
+
+    func testAbsorbedFragmentBreaksIdentityEvenWithoutImmediateIDReuse() async throws {
+        try await withFile { url in
+            try write("ERROR: root\n  at", to: url)
+            let worker = FileLogWorker(url: url)
+            var snapshot = try await worker.poll()
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0, 1])
+            XCTAssertFalse(snapshot.previewBrokeIdentity)
+
+            try append(" example.Run.go(Run.java:1)\n", to: url)
+            snapshot = try await worker.poll()
+            XCTAssertTrue(snapshot.previewBrokeIdentity)
+            XCTAssertEqual(snapshot.display?.accumulator.entries.map(\.id), [0])
+            XCTAssertEqual(snapshot.display?.accumulator.entries.first?.details,
+                           ["  at example.Run.go(Run.java:1)"])
+        }
+    }
+
 }
