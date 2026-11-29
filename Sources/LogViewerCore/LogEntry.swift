@@ -277,7 +277,7 @@ public struct LogAccumulator: Sendable {
                 if let last = flush() { finalized.append(last) }
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
-                             originalHeader: format == .automatic ? line : nil))
+                             originalHeader: (format == .automatic || header.level == .unknown) ? line : nil))
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
                 if entries[last].details.count < maximumDetailLines {

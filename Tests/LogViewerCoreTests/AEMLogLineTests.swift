@@ -25,4 +25,14 @@ final class AEMLogLineTests: XCTestCase {
         let boundedLevel = try XCTUnwrap(AEMLogLine.parse("09.10.2026 14:23:45.123 *WARNINGX* [main] logger"))
         XCTAssertEqual(boundedLevel.level, .unknown)
     }
+
+    func testUnknownLevelTokenKeepsTheRawHeader() throws {
+        let line = "09.10.2026 14:23:45.123 *WARNINGX* [main] logger message"
+        var capture = LogAccumulator(format: .aem)
+        capture.append(lines: [line])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertEqual(entry.level, .unknown)
+        XCTAssertEqual(entry.headerLine, line)
+        XCTAssertEqual(entry.fullText, line)
+    }
 }
