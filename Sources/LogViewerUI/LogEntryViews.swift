@@ -5,41 +5,59 @@ import SwiftUI
 public struct LogLevelFilter: View {
     @Binding var levels: Set<LogLevel>
     var counts: [LogLevel: Int]
+    var showsUnknown: Bool
+    var countScope: String?
 
-    public init(levels: Binding<Set<LogLevel>>, counts: [LogLevel: Int]) {
+    public init(levels: Binding<Set<LogLevel>>, counts: [LogLevel: Int], showsUnknown: Bool, countScope: String? = nil) {
         self._levels = levels
         self.counts = counts
+        self.showsUnknown = showsUnknown
+        self.countScope = countScope
+    }
+
+    public init(levels: Binding<Set<LogLevel>>, counts: [LogLevel: Int]) {
+        self.init(levels: levels, counts: counts, showsUnknown: false)
     }
 
     public var body: some View {
+        let availableLevels = showsUnknown ? LogLevel.filterable + [.unknown] : LogLevel.filterable
         HStack(spacing: 2) {
-            ForEach(LogLevel.filterable, id: \.self) { level in
-                let active = levels.contains(level)
-                let count = counts[level, default: 0]
-                Button {
-                    if active { levels.remove(level) } else { levels.insert(level) }
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(level.label.prefix(1)).font(.caption.weight(.bold))
-                            .strikethrough(!active)
-                        if let count = counts[level], count > 0 {
-                            Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(active ? level.color.opacity(0.22) : Color.clear, in: Capsule())
-                    .foregroundStyle(active ? level.color : .secondary)
-                    .overlay(Capsule().stroke(level.color.opacity(active ? 0.5 : 0.2)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(level.diagnosticAccessibilityName)
-                .accessibilityValue("\(count) \(count == 1 ? "entry" : "entries"), \(active ? "shown" : "hidden")")
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .accessibilityIdentifier("log-level-" + level.label.lowercased())
-                .help("\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries")
+            ForEach(availableLevels, id: \.self) { level in
+                levelButton(level)
             }
         }
+    }
+
+    private func levelButton(_ level: LogLevel) -> some View {
+        let active = levels.contains(level)
+        let count = counts[level, default: 0]
+        let symbol = level == .unknown ? "?" : String(level.label.prefix(1))
+        let identifier = level == .unknown ? "unknown" : level.label.lowercased()
+        let action = "\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries"
+        let help = countScope.map { "\(action). \($0)" } ?? action
+        return Button {
+            if active { levels.remove(level) } else { levels.insert(level) }
+        } label: {
+            HStack(spacing: 3) {
+                Text(symbol).font(.caption.weight(.bold))
+                    .strikethrough(!active)
+                if count > 0 {
+                    Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(active ? level.color.opacity(0.22) : Color.clear, in: Capsule())
+            .foregroundStyle(active ? level.color : .secondary)
+            .overlay(Capsule().stroke(level.color.opacity(active ? 0.5 : 0.2)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(level.diagnosticAccessibilityName)
+        .accessibilityValue("\(count) \(count == 1 ? "entry" : "entries"), \(active ? "shown" : "hidden")")
+        .accessibilityHint(countScope ?? "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityIdentifier("log-level-" + identifier)
+        .help(help)
     }
 }
 
@@ -193,7 +211,7 @@ private extension LogLevel {
         case .info: return "Information"
         case .debug: return "Debug"
         case .trace: return "Trace"
-        case .unknown: return "Unknown"
+        case .unknown: return "Unclassified"
         }
     }
 }

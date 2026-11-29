@@ -19,6 +19,8 @@ App shortcuts cover Chrome and Chromium, VS Code, Docker Desktop, Zoom, and Home
 
 Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
 
+The **?** level toggle controls entries with no recognized level. The level buttons count up to 20,000 of the newest entries. The footer shows matches across the full retained history.
+
 The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked.
 
 ## Swift package

@@ -82,7 +82,8 @@ struct FileLogView: View {
                 .help("Copy, save or reveal the log")
             }
             HStack(spacing: 10) {
-                LogLevelFilter(levels: $query.levels, counts: session.counts)
+                LogLevelFilter(levels: $query.levels, counts: session.counts, showsUnknown: true,
+                               countScope: "Counts cover up to 20,000 of the most recent entries.")
                 TextField("Logger", text: $query.logger)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 160)
