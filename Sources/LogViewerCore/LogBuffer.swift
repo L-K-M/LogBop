@@ -1,14 +1,13 @@
-/// Bounded entry history and counts for the newest 20,000 entries.
+/// Bounded entry history and per-level counts over all retained entries.
 public struct LogBuffer: Sendable {
     public private(set) var accumulator: LogAccumulator
     private var levels: [LogLevel] = []
     private var levelHead = 0
     public private(set) var counts: [LogLevel: Int] = [:]
-    private let countWindow = 20_000
 
     public init(accumulator: LogAccumulator = LogAccumulator()) {
         self.accumulator = accumulator
-        self.levels = accumulator.entries.suffix(20_000).map(\.level)
+        self.levels = accumulator.entries.map(\.level)
         for level in levels { counts[level, default: 0] += 1 }
     }
 
@@ -21,10 +20,9 @@ public struct LogBuffer: Sendable {
             levels.append(entry.level)
             counts[entry.level, default: 0] += 1
         }
-        // If retention dropped more entries than this count window, rebuild
-        // from the retained suffix. Normal live appends touch only new levels.
-        let desired = min(countWindow, accumulator.entries.count)
-        while levels.count - levelHead > desired {
+        // Retention can drop entries from the front; keep the level counts in
+        // sync with exactly the retained entries.
+        while levels.count - levelHead > accumulator.entries.count {
             counts[levels[levelHead], default: 0] -= 1
             levelHead += 1
         }
