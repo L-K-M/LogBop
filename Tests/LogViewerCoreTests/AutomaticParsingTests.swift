@@ -62,4 +62,21 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+
+    func testFrameAfterAPlainLineAttachesAsAContinuation() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["plain message", "    at example.App.run(App.java:1)"])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertFalse(entry.isStructured)
+        XCTAssertEqual(entry.details.count, 1)
+        XCTAssertTrue(entry.hasStackTrace)
+        XCTAssertEqual(capture.entries.count, 1)
+    }
+
+    func testConsecutivePlainLinesRemainSeparateEntries() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["first plain", "second plain"])
+        XCTAssertEqual(capture.entries.count, 2)
+        XCTAssertEqual(capture.entries.map(\.details.count), [0, 0])
+    }
 }

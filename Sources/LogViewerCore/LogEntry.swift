@@ -292,7 +292,6 @@ public struct LogAccumulator: Sendable {
                 let entry = LogEntry(id: nextID, level: prefixedLevel == .unknown ? Self.guessLevel(line) : prefixedLevel,
                                      message: line)
                 add(entry)
-                if prefixedLevel == .unknown, let last = flush() { finalized.append(last) }
             }
         }
         trim()
