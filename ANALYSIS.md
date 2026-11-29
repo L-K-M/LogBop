@@ -10,7 +10,7 @@ A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17�
 
 ### Make file rotation and retention boundaries visible
 
-Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate whose rewritten bytes collide with the short anchor at the previous offset. The anchor is heuristic, so describe what LogBop guarantees and what it can only detect on a best-effort basis.
+Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate whose rewritten bytes collide with the short anchor at the previous offset. The anchor is heuristic, so describe what LogBop guarantees and what it can only detect on a best-effort basis. `LogFileTail.read` advances offset and anchor before a chunk can throw, so a failed read can lose or misreport a boundary; stage bookkeeping until the batch is publishable.
 
 ### Protect regex work from pathological searches
 
@@ -29,6 +29,8 @@ Include an embedded-list fixture where the same last ID gains a longer wrapped m
 ### Define raw fidelity, retention and diagnostics together
 
 The UTF-8 tail normalizes CRLF and replaces invalid sequences. The accumulator skips blank lines, and app export adds a final newline. At entry and byte limits history can be evicted in chunks, including a single entry larger than the byte budget, and the status does not distinguish opening suffix from live eviction. Specify a separate byte-exact source range export or describe visible export explicitly as normalized captured entries. Test empty lines, blank-only files, a UTF-8 BOM at the start of a file or replacement, CRLF, unfinished lines, and an oversized trace. Decide whether a path first created during an active session should honor the opening suffix or replay from byte zero. Offer a local-only capture diagnostic for retained, skipped, clipped and expired counts.
+
+In `.automatic` format `LogEntry.retainedTextBytes` currently charges both the retained raw header and its parsed substrings, so a structured header counts twice against the byte budget and live history is evicted about twice as early as documented. Charge the retained header once and keep the parsed-field sum for `.aem` entries that have no raw header.
 
 Benchmark Copy Visible Entries at the full retained-byte budget. If string formatting stalls input, move it to a worker and write the pasteboard on the main actor while preserving user command ordering. For large saved exports, consider streaming the same normalized format into an atomic temporary destination. Make the export scope and retained-line omissions clear.
 
@@ -52,7 +54,7 @@ Literal search tests message, thread, logger and detail, whereas regex matches `
 
 ### Expand format coverage with opt-in, fixture-backed parsers
 
-The ISO recognizer labels a prefix but leaves timestamp and component as raw text. The prefix regex misses lowercase levels and accepts an unmatched opening bracket. Fallback substring matching can misclassify prose that mentions WARNING. Include explicit plain-text mode and fixtures for ambiguous prefixes alongside the structured formats. Start with fixture-backed NDJSON and syslog parsers behind per-source format selection, keep raw headers for inspection, and preserve mixed or malformed lines as plain text. Add nested exception and Go/Python multiline fixtures before broader automatic grouping. Make time zone a source setting and explicitly test repeated and nonexistent local times around DST. Preserve the current public Zurich default for existing callers until a compatible migration is defined.
+The ISO recognizer labels a prefix but leaves timestamp and component as raw text. The prefix regex misses lowercase levels and accepts an unmatched opening bracket. Fallback substring matching can misclassify prose that mentions WARNING. Include explicit plain-text mode and fixtures for ambiguous prefixes alongside the structured formats. Start with fixture-backed NDJSON and syslog parsers behind per-source format selection, keep raw headers for inspection, and preserve mixed or malformed lines as plain text. Add nested exception and Go/Python multiline fixtures before broader automatic grouping. Make time zone a source setting and explicitly test repeated and nonexistent local times around DST. Preserve the current public Zurich default for existing callers until a compatible migration is defined. The AEM header parser requires a millisecond timestamp while `LogTimestamp.parse` also accepts `dd.MM.yyyy HH:mm:ss`; decide whether header precision is part of the format and test both.
 
 ### Add a recent-files and drag-to-open workflow
 
@@ -66,7 +68,7 @@ Keyboard users currently get Find and basic edit/window commands. Add native Vie
 
 The welcome's illustration and wordmark give the app a strong identity. The fixed 220-point hero leaves two independently scrolling narrow columns and several paths truncate early. Keep the colorful cut-paper art and shift more welcome height to useful sources, using responsive groups and contextual shortcuts. The viewer should use stable vertical spacing, readable selection and placeholders, and a quiet near-neutral reading surface with accents at status and actionable details. Review active/inactive, high-contrast, reduced-transparency and light/dark screenshots alongside VoiceOver labels. Prefer small native controls with a coherent palette over a custom window chrome.
 
-On a dark-appearance macOS 27.0.1 smoke test, the welcome had six system rows and one app row, leaving much of the app column empty. Try a shallower illustrated hero, a clearly marked discovery state, and one scroll area with stacked source groups as width shrinks. At 655 points, the structured message started around x=303 and the long logger lost much of its identifying name. Prototype an optional compact metadata line above the message and check its left edge in mixed structured and plain logs. The footer repeats a low-contrast file path. Use the represented file in the title as the path affordance and reserve footer space for file state, filtering and retention. Group filter and view controls, reduce the stripe’s weight in the viewer, and try reserving aqua for live follow.
+On a dark-appearance macOS 27.0.1 smoke test, the welcome had six system rows and one app row, leaving much of the app column empty. Try a shallower illustrated hero, a clearly marked discovery state, and one scroll area with stacked source groups as width shrinks. At 655 points, the structured message started around x=303 and the long logger lost much of its identifying name. Prototype an optional compact metadata line above the message and check its left edge in mixed structured and plain logs. Structured rows reserve time, severity and logger columns while plain rows start at the row inset; choose one message column (or a compact metadata line) so mixed structured and plain logs align. The footer repeats a low-contrast file path. Use the represented file in the title as the path affordance and reserve footer space for file state, filtering and retention. Group filter and view controls, reduce the stripe’s weight in the viewer, and try reserving aqua for live follow.
 
 ### Show the date when the day changes, and track absolute line numbers
 
@@ -76,9 +78,19 @@ The row’s time column shows only time-of-day, so in multi-day logs the date is
 
 The toolbar always uses two rows; on wide windows the level pills, logger field, follow and wrap toggles could share one. Add a hover background on rows that have a stack trace so the expand button is discoverable in the plain list style.
 
-### Delightful, opt-in live feedback
+### Delightful details
 
 A reduced-motion-aware Memphis confetti burst when a file finishes its initial read, or when an ERROR first appears in an unfocused window; an optional (off-by-default) sound on a new ERROR while the window is not key. Also add `NSHumanReadableCopyright` so the About panel shows more than the version.
+
+Smaller, cheap to prototype and easy to ship behind a default-off setting:
+
+- **Live-tail strip.** Show the unterminated tail in a pinned strip below the list with a pulsing marker, instead of a fake history row. This keeps partial lines out of search, counts and export, and makes “the writer is still typing” legible.
+- **Activity sparkline.** A thin time-bucketed severity/activity ribbon above the list. Hover shows counts; click jumps to the first entry in that bucket without changing the filter. Respect reduced motion.
+- **Match navigation.** Next/previous hit commands with a “12 / 340” indicator; expand the row and scroll the hit into view.
+- **Command palette.** A ⌘P palette over follow, wrap, jump-to-latest, copy visible, reveal, filter logger, level toggles and export.
+- **Relative time.** A toggle that shows “3s ago” next to the timestamp and updates live.
+- **Root-cause filter.** From the inspector, show only entries whose root cause matches the selected entry.
+- **Auto-expand errors.** Opt-in expansion of stack traces for error rows, with the root cause pinned.
 
 ### Turn a busy stream into something you can navigate
 
@@ -94,7 +106,7 @@ Prototype an in-window source list or native tab set for three related logs, nam
 
 ### Make the library easier to adopt and benchmark
 
-The README names exposed types but omits a minimal host integration and the assumptions around ascending IDs, mutable last entries, replacement markers and generation gating. Add an end-to-end snippet for embedded UI and a core-only CLI fixture for repeatable benchmarks. Document UI threading, completion semantics, count windows and the Linux-only core product. Include follow assertions for wrapped and expanded last rows, a hidden/minimized window and a fallback framework path in repeatable macOS QA.
+The README names exposed types but omits a minimal host integration and the assumptions around ascending IDs, mutable last entries, replacement markers and generation gating. Add an end-to-end snippet for embedded UI and a core-only CLI fixture for repeatable benchmarks. Document UI threading, completion semantics, count windows and the Linux-only core product. Expose a `LogBuffer.removeAll()` that clears history and the count window together; calling `accumulator.removeAll()` directly leaves `counts` describing entries that are no longer retained. Include follow assertions for wrapped and expanded last rows, a hidden/minimized window and a fallback framework path in repeatable macOS QA.
 
 ### Plan distribution once the UX stabilizes
 
