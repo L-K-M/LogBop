@@ -22,16 +22,20 @@ The startup screen offers readable log locations under **macOS** and **Apps**. F
 
 App shortcuts cover Chrome and Chromium, VS Code, Docker Desktop, Zoom, and Homebrew. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
 
-Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
+Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Press **Escape** to clear the field. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries.
 
-The **?** level toggle controls entries with no recognized level. The level buttons count up to 20,000 of the newest entries. The footer shows matches across the full retained history.
+The **View** menu carries **Follow New Entries** (⌥⌘F), **Wrap Long Lines** (⌥⌘W), **Jump to Latest** (⌘↓) and text size commands. Turning follow off shows a **N new entries** pill with a one-click way back to the newest row, so you can read history while the file keeps growing. Log files can also be dropped onto a window, and recently opened logs are listed under **File → Open Recent**.
 
-The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked.
+The **?** level toggle controls entries with no recognized level. The level buttons count the newest 20,000 retained entries; hover one for the exact number. The footer shows matches across the full retained history. When nothing matches, the placeholder names the filter that is hiding rows and offers a reset.
+
+The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. A leading UTF-8 byte order mark is dropped once per file. Individual lines over 64 KiB are clipped and marked. A level token that the parser does not recognize — `VERBOSE`, `NOTICE`, `CRITICAL`, `ALERT`, `EMERG`, `FINE` — is kept as logged, so copied and exported text matches the file instead of collapsing to `WARN`, `ERROR` or `—`.
 
 ## Swift package
 
 - `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery` and `LogProjection` for parsing and searching captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
-- `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced.
+- `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField`, `LogFilter` and `LogViewState`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced. `LogViewState` holds the per-window reading state (follow, wrap, text scale) that menus and keyboard commands share with the view.
+
+`LogEntry.matches(_:)` searches the message, thread, logger, timestamp, level token and — when `includeDetails` is set — the detail lines. The same field list is used for literal and regular-expression queries, so the two modes cannot disagree about what a query means; a pattern matches inside one field, not across field boundaries.
 - `LogBop` builds the standalone app.
 
 Run `swift test` here for automatic parsing, history limits, appends, rotation and truncation tests. On macOS it also checks log location discovery against temporary folders.

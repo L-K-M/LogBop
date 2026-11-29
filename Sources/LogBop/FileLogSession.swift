@@ -32,10 +32,20 @@ private actor FileLogWorker {
         if !update.lines.isEmpty { buffer.append(update.lines) }
         lastFragment = update.fragment
         omittedOlderLines = omittedOlderLines || update.omittedOlderLines
-        var display = buffer
-        if changed, let fragment = update.fragment { display.append([fragment]) }
-        return Snapshot(display: changed ? display : nil,
-                        trimmed: omittedOlderLines || display.accumulator.droppedCount > 0,
+        // A provisional line is previewed without touching retained history.
+        // Copying the whole buffer to do that forced a full copy-on-write of the
+        // entry array on every poll — several megabytes at 40,000 entries, three
+        // times a second per idle window. Copy only when a preview row has to be
+        // added; otherwise publish the buffer as it stands.
+        if changed, let fragment = update.fragment {
+            var display = buffer
+            display.append([fragment])
+            return Snapshot(display: display,
+                            trimmed: omittedOlderLines || display.accumulator.droppedCount > 0,
+                            hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile)
+        }
+        return Snapshot(display: buffer,
+                        trimmed: omittedOlderLines || buffer.accumulator.droppedCount > 0,
                         hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile)
     }
 }

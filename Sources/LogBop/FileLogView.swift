@@ -179,11 +179,16 @@ struct FileLogView: View {
         if !filter.regexValid {
             ContentUnavailableView("Invalid regular expression", systemImage: "exclamationmark.magnifyingglass",
                                    description: Text("Edit the pattern to continue."))
+                .overlay(alignment: .bottom) { resetFiltersButton }
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
         } else if !session.entries.isEmpty {
+            // Say which filter is responsible and offer a one-click way out:
+            // "adjust your filters" left the reader guessing which of the five
+            // level buttons, the logger field and the search box to touch.
             ContentUnavailableView("No matching entries", systemImage: "line.3.horizontal.decrease.circle",
-                                   description: Text("Adjust your search or filters."))
+                                   description: Text(activeFilterDescription))
+                .overlay(alignment: .bottom) { resetFiltersButton }
         } else {
             switch session.status {
             case .opening, .reading:
@@ -192,12 +197,40 @@ struct FileLogView: View {
                 ContentUnavailableView("Couldn’t read the log", systemImage: "exclamationmark.triangle",
                                        description: Text(message))
             case .watching:
-                ContentUnavailableView("Waiting for log entries", systemImage: "text.alignleft")
+                // A file that holds nothing but blank lines is indistinguishable
+                // from one that has not been written to yet, and the reader
+                // deserves to be told which.
+                ContentUnavailableView("No log entries yet", systemImage: "text.alignleft",
+                                       description: Text("The file is open and being followed. Blank lines are not shown as entries."))
             case .waitingForFile:
                 ContentUnavailableView("Waiting for the log file", systemImage: "clock",
                                        description: Text("LogBop will start reading when the file appears."))
             }
         }
+    }
+
+    /// One line naming what is currently hiding rows.
+    private var activeFilterDescription: String {
+        var parts: [String] = []
+        if !query.text.isEmpty { parts.append(query.isRegex ? "the regular expression" : "“\(query.text)”") }
+        if !query.logger.isEmpty {
+            parts.append(query.loggerIsExact ? "logger “\(query.logger)”" : "loggers containing “\(query.logger)”")
+        }
+        if query.levels.count < LogLevel.allCases.count {
+            let shown = LogLevel.filterable.filter { query.levels.contains($0) }.map(\.label)
+                + (query.levels.contains(.unknown) ? ["unclassified"] : [])
+            parts.append("only \(shown.joined(separator: ", ")) entries")
+        }
+        guard !parts.isEmpty else { return "Adjust your search or filters." }
+        return "Showing nothing for \(parts.joined(separator: ", and "))."
+    }
+
+    private var resetFiltersButton: some View {
+        Button("Reset Search and Filters") {
+            query = LogQuery()
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(MemphisPalette.pink)
     }
 
     private var statusBar: some View {
