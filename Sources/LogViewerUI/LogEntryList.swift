@@ -10,6 +10,8 @@ public struct LogEntryList<TailMarker: View>: View {
     let wrap: Bool
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
+    /// Incremented to scroll the current selection into view (e.g. Find Next).
+    let focusRequest: Int
     @Binding var selection: LogEntry.ID?
     @Binding var expanded: Set<LogEntry.ID>
     let onCopy: (LogEntry) -> Void
@@ -19,7 +21,7 @@ public struct LogEntryList<TailMarker: View>: View {
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
-                selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
+                focusRequest: Int = 0, selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
                 onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
@@ -29,6 +31,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.wrap = wrap
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
+        self.focusRequest = focusRequest
         self._selection = selection
         self._expanded = expanded
         self.onCopy = onCopy
@@ -66,6 +69,9 @@ public struct LogEntryList<TailMarker: View>: View {
             }
             .listStyle(.plain)
             .font(.system(.callout, design: .monospaced))
+            .onChange(of: focusRequest) { _, _ in
+                if let selection { proxy.scrollTo(selection, anchor: .center) }
+            }
             .onExitCommand { selection = nil }
             .onCopyCommand {
                 guard let selectedEntry else { return [] }

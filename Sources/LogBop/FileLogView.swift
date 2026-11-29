@@ -12,6 +12,7 @@ struct FileLogView: View {
     @State private var expanded: Set<LogEntry.ID> = []
     @State private var follow = true
     @State private var wrap = true
+    @State private var scrollToSelectionRequest = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,12 +37,26 @@ struct FileLogView: View {
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
+        .onChange(of: session.findNextRequest) { _, _ in jumpToMatch(forward: true) }
+        .onChange(of: session.findPreviousRequest) { _, _ in jumpToMatch(forward: false) }
         .onDisappear { filter.stop() }
+    }
+
+    /// ⌘G / ⇧⌘G: move the selection to the next/previous match and scroll to it.
+    private func jumpToMatch(forward: Bool) {
+        guard !query.text.isEmpty else {
+            session.findRequest += 1
+            return
+        }
+        guard let id = LogMatchNavigation.adjacentID(in: filter.entries, to: selection, forward: forward) else { return }
+        selection = id
+        scrollToSelectionRequest += 1
     }
 
     private var entriesView: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, focusRequest: scrollToSelectionRequest,
+                     selection: $selection,
                      expanded: $expanded, onCopy: { copy($0.fullText) },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }

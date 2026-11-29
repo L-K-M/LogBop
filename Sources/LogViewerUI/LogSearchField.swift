@@ -75,5 +75,15 @@ public struct LogSearchField: NSViewRepresentable {
             guard let field = notification.object as? NSSearchField else { return }
             if parent.text != field.stringValue { parent.text = field.stringValue }
         }
+
+        /// Escape clears the search instead of passing the cancel up the chain.
+        public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            if !parent.text.isEmpty {
+                parent.text = ""
+                (control as? NSSearchField)?.stringValue = ""
+            }
+            return true
+        }
     }
 }

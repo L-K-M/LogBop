@@ -50,6 +50,8 @@ final class FileLogSession {
     private(set) var captureID = UUID()
     private(set) var status: Status = .opening
     var findRequest = 0
+    var findNextRequest = 0
+    var findPreviousRequest = 0
 
     enum Status: Equatable {
         case opening, reading, watching, waitingForFile, failed(String)

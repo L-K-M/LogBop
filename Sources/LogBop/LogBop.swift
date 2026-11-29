@@ -69,8 +69,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.session.findRequest += 1
     }
 
+    @objc private func findNext(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.findNextRequest += 1
+    }
+
+    @objc private func findPrevious(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.findPreviousRequest += 1
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(find(_:)) || NSApp.keyWindow is LogWindow
+        switch menuItem.action {
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)):
+            return NSApp.keyWindow is LogWindow
+        default:
+            return true
+        }
     }
 
     private func showLog(_ url: URL) {
@@ -141,7 +154,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
+        let find = submenu("Find", in: edit)
+        find.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
+        find.addItem(withTitle: "Find Next", action: #selector(findNext(_:)), keyEquivalent: "g").target = self
+        let findPrevious = find.addItem(withTitle: "Find Previous", action: #selector(findPrevious(_:)), keyEquivalent: "g")
+        findPrevious.keyEquivalentModifierMask = [.command, .shift]
+        findPrevious.target = self
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

@@ -17,7 +17,7 @@ The startup screen offers readable log locations under **macOS** and **Apps**. F
 
 App shortcuts cover Chrome and Chromium, VS Code, Docker Desktop, Zoom, and Homebrew. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
 
-Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
+Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. **⌘G** and **⇧⌘G** jump between matches, and **Escape** clears the search. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
 
 The **?** level toggle controls entries with no recognized level. The level buttons count up to 20,000 of the newest entries. The footer shows matches across the full retained history.
 
