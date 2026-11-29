@@ -22,11 +22,13 @@ public struct LogSearchField: NSViewRepresentable {
         let field = NSSearchField()
         field.isEnabled = isEnabled
         field.placeholderString = prompt
-        field.sendsSearchStringImmediately = true
+        field.sendsSearchStringImmediately = false
         field.sendsWholeSearchString = false
         field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.searched(_:))
+        field.recentsAutosaveName = "LogViewerSearchRecents"
+        field.searchMenuTemplate = Self.recentsMenu(for: field)
         field.stringValue = text
         field.setAccessibilityLabel(prompt)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -55,6 +57,23 @@ public struct LogSearchField: NSViewRepresentable {
                 field.currentEditor()?.selectAll(nil)
             }
         }
+    }
+
+    private static func recentsMenu(for field: NSSearchField) -> NSMenu {
+        let menu = NSMenu()
+        let title = NSMenuItem(title: "Recent Searches", action: nil, keyEquivalent: "")
+        title.tag = NSSearchField.recentsTitleMenuItemTag
+        let recents = NSMenuItem(title: "Recents", action: nil, keyEquivalent: "")
+        recents.tag = NSSearchField.recentsMenuItemTag
+        recents.target = field.target
+        recents.action = field.action
+        let clear = NSMenuItem(title: "Clear Recent Searches", action: nil, keyEquivalent: "")
+        clear.tag = NSSearchField.clearRecentsMenuItemTag
+        menu.addItem(title)
+        menu.addItem(recents)
+        menu.addItem(.separator())
+        menu.addItem(clear)
+        return menu
     }
 
     @MainActor
