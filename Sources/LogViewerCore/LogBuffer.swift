@@ -8,7 +8,7 @@ public struct LogBuffer: Sendable {
 
     public init(accumulator: LogAccumulator = LogAccumulator()) {
         self.accumulator = accumulator
-        self.levels = accumulator.entries.suffix(20_000).map(\.level)
+        self.levels = accumulator.entries.suffix(countWindow).map(\.level)
         for level in levels { counts[level, default: 0] += 1 }
     }
 
@@ -36,4 +36,15 @@ public struct LogBuffer: Sendable {
     }
 
     public mutating func flush() -> LogEntry? { accumulator.flush() }
+
+    /// Clears history and the newest-entry counts together.
+    ///
+    /// `accumulator.removeAll()` alone leaves `counts` describing entries that
+    /// are no longer retained; hosts that reset a buffer should use this instead.
+    public mutating func removeAll() {
+        accumulator.removeAll()
+        levels.removeAll(keepingCapacity: true)
+        levelHead = 0
+        counts.removeAll(keepingCapacity: true)
+    }
 }
