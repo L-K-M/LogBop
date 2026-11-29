@@ -75,6 +75,34 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testLiveReplacementStartsAtFirstByteEvenWithTightHistoryLimits() throws {
+        for rename in [true, false] {
+            try withFile { url in
+                try write("older\nold\n", to: url)
+                let tail = LogFileTail(url: url, historyLines: 1, historyBytes: 5)
+                XCTAssertEqual(try tail.poll().lines, ["old"])
+                try append(Data("old fragment".utf8), to: url)
+                XCTAssertEqual(try tail.poll().fragment, "old fragment")
+
+                let replacement = "first line\nsecond line\nthird line\n"
+                if rename {
+                    try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+                    try write(replacement, to: url)
+                } else {
+                    let writer = try FileHandle(forWritingTo: url)
+                    defer { try? writer.close() }
+                    try writer.truncate(atOffset: 0)
+                    try writer.write(contentsOf: Data(replacement.utf8))
+                }
+                let update = try tail.poll()
+                XCTAssertTrue(update.startsNewFile)
+                XCTAssertEqual(update.previousFragment, "old fragment")
+                XCTAssertEqual(update.lines, ["first line", "second line", "third line"])
+                XCTAssertFalse(update.omittedOlderLines)
+            }
+        }
+    }
+
     func testByteLimitAndLongLineClipping() throws {
         try withFile { url in
             try write("start\nlonger old line\nlast\n", to: url)
