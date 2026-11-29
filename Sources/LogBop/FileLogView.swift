@@ -67,10 +67,13 @@ struct FileLogView: View {
                     .help("Case sensitive")
                     .accessibilityLabel("Case sensitive")
                 Menu {
-                    Button("Copy Visible Entries") { copy(filter.entries.map(\.fullText).joined(separator: "\n")) }
-                        .disabled(filter.entries.isEmpty)
+                    Button("Copy Visible Entries") {
+                        guard canExport else { return }
+                        copy(filter.entries.map(\.fullText).joined(separator: "\n"))
+                    }
+                        .disabled(!canExport)
                     Button("Save Visible Entries…", action: save)
-                        .disabled(filter.entries.isEmpty)
+                        .disabled(!canExport)
                     Divider()
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([session.url]) }
                 } label: {
@@ -104,10 +107,14 @@ struct FileLogView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if !session.entries.isEmpty {
-            ContentUnavailableView(filter.regexValid ? "No matching entries" : "Invalid regular expression",
-                                   systemImage: "line.3.horizontal.decrease.circle",
-                                   description: Text(filter.regexValid ? "Adjust your search or filters." : "Edit the pattern to continue."))
+        if !filter.regexValid {
+            ContentUnavailableView("Invalid regular expression", systemImage: "exclamationmark.magnifyingglass",
+                                   description: Text("Edit the pattern to continue."))
+        } else if filter.isFiltering {
+            ProgressView("Filtering log…")
+        } else if !session.entries.isEmpty {
+            ContentUnavailableView("No matching entries", systemImage: "line.3.horizontal.decrease.circle",
+                                   description: Text("Adjust your search or filters."))
         } else {
             switch session.status {
             case .opening, .reading:
@@ -138,7 +145,7 @@ struct FileLogView: View {
             case .failed(let message):
                 Label("Read failed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(message)
             }
-            Text("\(filter.entries.count) of \(session.entries.count) entries")
+            Text(filter.isFiltering ? "Filtering…" : "\(filter.entries.count) of \(session.entries.count) entries")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
             if session.trimmed {
@@ -176,14 +183,19 @@ struct FileLogView: View {
         pasteboard.setString(text, forType: .string)
     }
 
+    private var canExport: Bool {
+        !filter.entries.isEmpty && filter.isApplied(query, captureID: session.captureID)
+    }
+
     private func save() {
+        guard canExport else { return }
+        let entries = filter.entries
+        let original = session.url
         let panel = NSSavePanel()
         panel.nameFieldStringValue = session.url.deletingPathExtension().lastPathComponent + "-filtered.log"
         guard let window = NSApp.keyWindow else { return }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let destination = panel.url else { return }
-            let entries = filter.entries
-            let original = session.url
             Task {
                 do {
                     try await Task.detached(priority: .userInitiated) {
