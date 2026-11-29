@@ -30,11 +30,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows {
-            if let window = logWindows.values.first {
-                window.deminiaturize(nil)
-                window.makeKeyAndOrderFront(nil)
-            } else {
+            if logWindows.isEmpty {
                 showWelcome(nil)
+            } else {
+                for window in logWindows.values.sorted(by: { $0.session.url.path < $1.session.url.path }) {
+                    window.deminiaturize(nil)
+                    window.makeKeyAndOrderFront(nil)
+                }
             }
         }
         return true
@@ -89,7 +91,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     @objc private func showWelcome(_ sender: Any?) {
-        if let welcome { welcome.makeKeyAndOrderFront(nil); return }
+        if let welcome {
+            welcome.deminiaturize(nil)
+            welcome.makeKeyAndOrderFront(nil)
+            return
+        }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: MemphisWelcome.size),
                               styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "LogBop"
