@@ -61,7 +61,9 @@ struct MemphisStripe: View {
 struct MemphisWelcome: View {
     static let size = CGSize(width: 720, height: 580)
     let openFiles: () -> Void
+    let openURLs: ([URL]) -> Void
     let openLocation: (LogLocation.Destination) -> Void
+    @State private var dropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -102,11 +104,47 @@ struct MemphisWelcome: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 4)
+
+                Text("or drag log files onto this window")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.7))
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .background(MemphisPalette.ink)
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: 14)
+                    .stroke(MemphisPalette.yellow, lineWidth: 4)
+                    .background(MemphisPalette.yellow.opacity(0.15))
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            handleDrop(providers)
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard !providers.isEmpty else { return false }
+        var urls: [URL] = []
+        let lock = NSLock()
+        let group = DispatchGroup()
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { lock.lock(); urls.append(url); lock.unlock() }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [self] in
+            let files = urls.filter { url in
+                (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+            }
+            if !files.isEmpty { openURLs(files) }
+        }
+        return true
     }
 }
 

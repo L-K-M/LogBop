@@ -17,6 +17,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
     private var cascadePoint = NSPoint.zero
+    private var recentMenu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -75,6 +76,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showLog(_ url: URL) {
         let url = url.standardizedFileURL
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+        rebuildRecentMenu()
         if let window = logWindows[url] {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
@@ -97,6 +100,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.delegate = self
         window.contentView = NSHostingView(rootView: MemphisWelcome(
             openFiles: { [weak self] in self?.chooseLogFiles() },
+            openURLs: { [weak self] urls in
+                for url in urls { self?.showLog(url) }
+            },
             openLocation: { [weak self] destination in self?.openLocation(destination) }
         ))
         window.center()
@@ -130,6 +136,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
+        let recentItem = file.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "")
+        let recent = NSMenu(title: "Open Recent")
+        recentItem.submenu = recent
+        self.recentMenu = recent
+        rebuildRecentMenu()
         let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
         locations.keyEquivalentModifierMask = [.command, .shift]
         locations.target = self
@@ -147,6 +158,42 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+    }
+
+    private func rebuildRecentMenu() {
+        guard let recentMenu else { return }
+        recentMenu.removeAllItems()
+        let fileManager = FileManager.default
+        let urls = NSDocumentController.shared.recentDocumentURLs.filter { url in
+            url.isFileURL && fileManager.fileExists(atPath: url.path)
+        }
+        if urls.isEmpty {
+            let item = NSMenuItem(title: "No Recents", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            recentMenu.addItem(item)
+            return
+        }
+        for url in urls {
+            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+            item.representedObject = url
+            item.target = self
+            item.toolTip = url.path
+            recentMenu.addItem(item)
+        }
+        recentMenu.addItem(.separator())
+        let clear = NSMenuItem(title: "Clear Menu", action: #selector(clearRecent(_:)), keyEquivalent: "")
+        clear.target = self
+        recentMenu.addItem(clear)
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        showLog(url)
+    }
+
+    @objc private func clearRecent(_ sender: Any?) {
+        NSDocumentController.shared.clearRecentDocuments(nil)
+        rebuildRecentMenu()
     }
 
     private func submenu(_ name: String, in bar: NSMenu) -> NSMenu {
