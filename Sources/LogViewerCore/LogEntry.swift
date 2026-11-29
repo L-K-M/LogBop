@@ -80,8 +80,11 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     }
 
     fileprivate var retainedTextBytes: Int {
-        let header = timestamp.utf8.count + thread.utf8.count + logger.utf8.count + message.utf8.count
-            + (originalHeader?.utf8.count ?? 0)
+        // In `.automatic` captures the original header is the raw line and the
+        // parsed fields are derived from it. Count the raw header once instead
+        // of counting it and its components.
+        let header = originalHeader?.utf8.count
+            ?? timestamp.utf8.count + thread.utf8.count + logger.utf8.count + message.utf8.count
         return details.reduce(header) { $0 + $1.utf8.count }
     }
 
