@@ -21,6 +21,28 @@ final class LogFileTailTests: XCTestCase {
         try handle.write(contentsOf: bytes)
     }
 
+    func testMissingFileWaitsAndDistinguishesAnEmptyFileFromADirectory() throws {
+        try withFile { url in
+            let tail = LogFileTail(url: url)
+            let missing = try tail.poll()
+            XCTAssertTrue(missing.waitingForFile)
+            XCTAssertTrue(missing.atEnd)
+            XCTAssertTrue(missing.lines.isEmpty)
+
+            try write("", to: url)
+            let empty = try tail.poll()
+            XCTAssertFalse(empty.waitingForFile)
+            XCTAssertTrue(empty.lines.isEmpty)
+            try append(Data("arrived\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, ["arrived"])
+
+            try FileManager.default.removeItem(at: url)
+            XCTAssertTrue(try tail.poll().waitingForFile)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            XCTAssertThrowsError(try tail.poll())
+        }
+    }
+
     func testHistoryLimitAndAppendAcrossUTF8AndLineBoundaries() throws {
         try withFile { url in
             try write("old\nprevious\r\nlast\n", to: url)
@@ -75,6 +97,34 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testLiveReplacementStartsAtFirstByteEvenWithTightHistoryLimits() throws {
+        for rename in [true, false] {
+            try withFile { url in
+                try write("older\nold\n", to: url)
+                let tail = LogFileTail(url: url, historyLines: 1, historyBytes: 5)
+                XCTAssertEqual(try tail.poll().lines, ["old"])
+                try append(Data("old fragment".utf8), to: url)
+                XCTAssertEqual(try tail.poll().fragment, "old fragment")
+
+                let replacement = "first line\nsecond line\nthird line\n"
+                if rename {
+                    try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+                    try write(replacement, to: url)
+                } else {
+                    let writer = try FileHandle(forWritingTo: url)
+                    defer { try? writer.close() }
+                    try writer.truncate(atOffset: 0)
+                    try writer.write(contentsOf: Data(replacement.utf8))
+                }
+                let update = try tail.poll()
+                XCTAssertTrue(update.startsNewFile)
+                XCTAssertEqual(update.previousFragment, "old fragment")
+                XCTAssertEqual(update.lines, ["first line", "second line", "third line"])
+                XCTAssertFalse(update.omittedOlderLines)
+            }
+        }
+    }
+
     func testByteLimitAndLongLineClipping() throws {
         try withFile { url in
             try write("start\nlonger old line\nlast\n", to: url)
@@ -87,6 +137,24 @@ final class LogFileTailTests: XCTestCase {
             let view = try LogFileTail(url: url).poll()
             XCTAssertEqual(view.lines.last, "next")
             XCTAssertTrue(view.lines[0].hasSuffix(" [line truncated]"))
+        }
+    }
+
+    func testClippingPreservesValidUTF8PrefixAndInternalCarriageReturn() throws {
+        try withFile { url in
+            let prefix = String(repeating: "x", count: 64 * 1024 - 1)
+            try write(prefix + "🪩over\n" + prefix + "\rstill on this line\nnext\r\n", to: url)
+            let view = try LogFileTail(url: url).poll()
+            XCTAssertEqual(view.lines, [prefix + " … [line truncated]",
+                                        prefix + "\r … [line truncated]", "next"])
+        }
+    }
+
+    func testClippingKeepsReplacementGlyphForInvalidUTF8AtBoundary() throws {
+        try withFile { url in
+            let prefix = String(repeating: "x", count: 64 * 1024 - 1)
+            try (Data(prefix.utf8) + Data([0xE2, 0x41, 10])).write(to: url)
+            XCTAssertEqual(try LogFileTail(url: url).poll().lines, [prefix + "� … [line truncated]"])
         }
     }
 }

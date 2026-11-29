@@ -40,6 +40,8 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     public var logger: String
     public var message: String
     public var details: [String]
+    /// Number of continuation lines beyond the retained details.
+    public internal(set) var omittedDetailCount = 0
     /// True when the timestamp, thread and logger have been parsed.
     public var isStructured: Bool
     private var originalHeader: String?
@@ -83,17 +85,38 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         return details.reduce(header) { $0 + $1.utf8.count }
     }
 
-    /// The exception class and message of the deepest "Caused by", if any.
+    /// The deepest cause in the primary exception chain, if available.
     public var rootCause: String? {
-        if let cause = details.last(where: { $0.hasPrefix("Caused by: ") }) {
-            return String(cause.dropFirst("Caused by: ".count))
+        let prefix = "Caused by: "
+        var cause: Substring?
+        var leastIndentation = Int.max
+        for line in details.reversed() {
+            let text = Self.traceText(line)
+            guard text.hasPrefix(prefix) else { continue }
+            let indentation = line[..<text.startIndex].reduce(0) { column, character in
+                character == "\t" ? (column / 8 + 1) * 8 : column + 1
+            }
+            guard indentation < leastIndentation else { continue }
+            cause = text.dropFirst(prefix.count)
+            leastIndentation = indentation
+            if indentation == 0 { break }
         }
+        if let cause { return String(cause) }
         return details.first { !$0.hasPrefix("\t") && !$0.hasPrefix(" ") && $0.contains("Exception") }
     }
 
-    public var hasStackTrace: Bool { details.contains { $0.hasPrefix("\tat ") || $0.hasPrefix("    at ") } }
+    public var hasStackTrace: Bool { details.contains(where: Self.isTraceFrame) }
 
-    /// Parses the logged timestamp in the container's time zone.
+    fileprivate static func traceText(_ line: String) -> Substring {
+        line.drop(while: { $0 == " " || $0 == "\t" })
+    }
+
+    fileprivate static func isTraceFrame(_ line: String) -> Bool {
+        let text = traceText(line)
+        return text.startIndex != line.startIndex && text.hasPrefix("at ")
+    }
+
+    /// Parses an AEM timestamp in the source's time zone, defaulting to Europe/Zurich.
     public func date(in timeZone: TimeZone = TimeZone(identifier: "Europe/Zurich") ?? .current) -> Date? {
         LogTimestamp.parse(timestamp, timeZone: timeZone)
     }
@@ -113,11 +136,16 @@ public enum AEMLogLine {
     }
 
     public static func parse(_ line: String) -> Header? {
-        let bytes = Array(line.utf8)
-        guard bytes.count >= 27, isTimestamp(bytes), bytes[23] == 32, bytes[24] == 42 else { return nil }
+        var line = line
+        return line.withUTF8(parseHeader)
+    }
+
+    private static func parseHeader(_ bytes: UnsafeBufferPointer<UInt8>) -> Header? {
+        guard bytes.count >= 27, bytes[23] == 32, bytes[24] == 42, isTimestamp(bytes) else { return nil }
         var index = 25
-        while index < bytes.count && bytes[index] != 42 { index += 1 }
-        guard index < bytes.count, index - 25 <= 8 else { return nil }
+        let levelEnd = min(bytes.count, index + 9)
+        while index < levelEnd && bytes[index] != 42 { index += 1 }
+        guard index < levelEnd else { return nil }
         let level = LogLevel(token: Substring(decoding: bytes[25..<index], as: UTF8.self))
         index += 1
         guard index + 1 < bytes.count, bytes[index] == 32, bytes[index + 1] == 91 else { return nil }
@@ -141,14 +169,15 @@ public enum AEMLogLine {
                       thread: thread, logger: logger, message: message)
     }
 
-    static func isTimestamp(_ bytes: [UInt8]) -> Bool {
+    private static func isTimestamp(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
         // dd.MM.yyyy HH:mm:ss.SSS
-        let separators: [Int: UInt8] = [2: 46, 5: 46, 10: 32, 13: 58, 16: 58, 19: 46]
         for position in 0..<23 {
-            if let separator = separators[position] {
-                if bytes[position] != separator { return false }
-            } else if !(48...57).contains(bytes[position]) {
-                return false
+            let byte = bytes[position]
+            switch position {
+            case 2, 5, 19: guard byte == 46 else { return false }
+            case 10: guard byte == 32 else { return false }
+            case 13, 16: guard byte == 58 else { return false }
+            default: guard (48...57).contains(byte) else { return false }
             }
         }
         return true
@@ -156,29 +185,57 @@ public enum AEMLogLine {
 }
 
 public enum LogTimestamp {
-    /// Fast civil-date conversion for "dd.MM.yyyy HH:mm:ss.SSS".
+    /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
     public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
-        let digits = text.utf8.map { Int($0) - 48 }
-        guard digits.count >= 19 else { return nil }
-        func number(_ start: Int, _ length: Int) -> Int {
-            (start..<(start + length)).reduce(0) { $0 * 10 + digits[$1] }
+        var text = text
+        return text.withUTF8 { bytes in
+            guard bytes.count == 19 || bytes.count == 23,
+                  bytes[2] == 46, bytes[5] == 46, bytes[10] == 32,
+                  bytes[13] == 58, bytes[16] == 58 else { return nil }
+
+            func number(_ range: Range<Int>) -> Int? {
+                var value = 0
+                for byte in bytes[range] {
+                    guard (48...57).contains(byte) else { return nil }
+                    value = value * 10 + Int(byte - 48)
+                }
+                return value
+            }
+
+            guard let day = number(0..<2), let month = number(3..<5), let year = number(6..<10),
+                  let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
+                  year > 0, (1...12).contains(month), (0..<24).contains(hour),
+                  (0..<60).contains(minute), (0..<60).contains(second),
+                  (1...daysInMonth(month, year: year)).contains(day) else { return nil }
+            var millis = 0
+            if bytes.count == 23 {
+                guard bytes[19] == 46, let fraction = number(20..<23) else { return nil }
+                millis = fraction
+            }
+
+            // Days from civil (Howard Hinnant's algorithm).
+            let y = month <= 2 ? year - 1 : year
+            let era = y / 400
+            let yoe = y - era * 400
+            let mp = (month + 9) % 12
+            let doy = (153 * mp + 2) / 5 + day - 1
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            let days = era * 146097 + doe - 719468
+            let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
+            let guess = Date(timeIntervalSince1970: local)
+            let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
+            return Date(timeIntervalSince1970: local - Double(offset))
         }
-        let day = number(0, 2), month = number(3, 2), year = number(6, 4)
-        let hour = number(11, 2), minute = number(14, 2), second = number(17, 2)
-        let millis = digits.count >= 23 ? number(20, 3) : 0
-        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
-        // Days from civil (Howard Hinnant's algorithm).
-        let y = month <= 2 ? year - 1 : year
-        let era = (y >= 0 ? y : y - 399) / 400
-        let yoe = y - era * 400
-        let mp = (month + 9) % 12
-        let doy = (153 * mp + 2) / 5 + day - 1
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        let days = era * 146097 + doe - 719468
-        let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
-        let guess = Date(timeIntervalSince1970: local)
-        let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
-        return Date(timeIntervalSince1970: local - Double(offset))
+    }
+
+    private static func daysInMonth(_ month: Int, year: Int) -> Int {
+        switch month {
+        case 2:
+            let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+            return leap ? 29 : 28
+        case 4, 6, 9, 11: return 30
+        default: return 31
+        }
     }
 }
 
@@ -226,6 +283,8 @@ public struct LogAccumulator: Sendable {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
+                } else {
+                    entries[last].omittedDetailCount += 1
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
@@ -296,9 +355,9 @@ public struct LogAccumulator: Sendable {
     }
 
     private static func isContinuation(_ line: String) -> Bool {
-        let text = line.drop(while: { $0 == " " || $0 == "\t" })
+        let text = LogEntry.traceText(line)
         return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
-            || (text.startIndex != line.startIndex && (text.hasPrefix("at ") || text.hasPrefix("... ")))
+            || LogEntry.isTraceFrame(line) || (text.startIndex != line.startIndex && text.hasPrefix("... "))
             || (text.split(separator: ":", maxSplits: 1).first?.hasSuffix("Exception") == true)
     }
 }
@@ -310,6 +369,7 @@ public struct LogQuery: Equatable, Sendable {
     public var caseSensitive = false
     public var levels: Set<LogLevel> = Set(LogLevel.allCases)
     public var logger = ""
+    public var loggerIsExact = false
     public var includeDetails = true
 
     public init(text: String = "", isRegex: Bool = false, levels: Set<LogLevel> = Set(LogLevel.allCases), logger: String = "") {
@@ -332,7 +392,7 @@ public struct LogQuery: Equatable, Sendable {
 
     public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
         if !levels.contains(entry.level) { return false }
-        if !logger.isEmpty && !entry.logger.localizedCaseInsensitiveContains(logger) { return false }
+        if !matchesLogger(entry.logger) { return false }
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
@@ -345,5 +405,9 @@ public struct LogQuery: Equatable, Sendable {
             regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
         }
         return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+    }
+
+    func matchesLogger(_ name: String) -> Bool {
+        logger.isEmpty || (loggerIsExact ? name == logger : name.localizedCaseInsensitiveContains(logger))
     }
 }

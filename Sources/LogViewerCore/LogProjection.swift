@@ -49,7 +49,7 @@ public struct LogProjection: Sendable {
         if let literal {
             return source.filter { entry in
                 guard query.levels.contains(entry.level),
-                      query.logger.isEmpty || entry.logger.localizedCaseInsensitiveContains(query.logger) else { return false }
+                      query.matchesLogger(entry.logger) else { return false }
                 return literal.contains(entry.message) || literal.contains(entry.thread) || literal.contains(entry.logger)
                     || (query.includeDetails && entry.details.contains(where: literal.contains))
             }

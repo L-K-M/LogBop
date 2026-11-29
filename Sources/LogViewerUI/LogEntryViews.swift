@@ -117,11 +117,22 @@ public struct LogRow: View {
                 }
             }
             if expanded {
-                Text(highlighted(entry.details.prefix(120).joined(separator: "\n")))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .padding(.leading, 24)
+                let preview = entry.details.prefix(120)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(highlighted(preview.joined(separator: "\n")))
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                    if preview.count < entry.details.count {
+                        Text("Showing \(preview.count) of \(entry.details.count) retained lines. Select the entry to see all retained lines.")
+                            .font(.caption)
+                    }
+                    if let notice = entry.detailRetentionNotice {
+                        Text(notice)
+                            .font(.caption)
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .padding(.leading, 24)
             }
         }
         .padding(.vertical, 1)
@@ -178,7 +189,10 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .help(entry.logger)
                 }
                 Spacer()
-                Button("Filter Logger") { query.logger = entry.logger }
+                Button("Filter Logger") {
+                    query.logger = entry.logger
+                    query.loggerIsExact = !entry.logger.isEmpty
+                }
                 copyAction
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
@@ -192,6 +206,9 @@ public struct LogEntryInspector<CopyAction: View>: View {
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
             }
+            if let notice = entry.detailRetentionNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
             ScrollView {
                 Text(entry.fullText)
                     .font(.system(.caption, design: .monospaced))
@@ -200,6 +217,16 @@ public struct LogEntryInspector<CopyAction: View>: View {
             }
         }
         .padding(10)
+    }
+}
+
+private extension LogEntry {
+    var detailRetentionNotice: String? {
+        switch omittedDetailCount {
+        case 0: return nil
+        case 1: return "1 additional line exceeded the retention limit."
+        default: return "\(omittedDetailCount) additional lines exceeded the retention limit."
+        }
     }
 }
 
