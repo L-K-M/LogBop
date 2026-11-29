@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>local.logbop</string>
+    <string>ch.lkmc.LogBop</string>
     <key>CFBundleName</key>
     <string>LogBop</string>
     <key>CFBundleDisplayName</key>
