@@ -6,7 +6,7 @@ final class AutomaticParsingTests: XCTestCase {
         var capture = LogAccumulator(format: .automatic)
         capture.append(lines: [
             "ERROR: failed", "  at example.App.run(App.java:1)", "  Caused by: middle",
-            "  Caused by: innermost", "    Suppressed: ignored", "      Caused by: suppressed cause",
+            "  Caused by: innermost", "\tSuppressed: ignored", "\tCaused by: suppressed cause",
         ])
         let entry = try XCTUnwrap(capture.entries.first)
         XCTAssertTrue(entry.hasStackTrace)

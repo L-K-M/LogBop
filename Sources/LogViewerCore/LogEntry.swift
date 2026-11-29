@@ -93,7 +93,9 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         for line in details.reversed() {
             let text = Self.traceText(line)
             guard text.hasPrefix(prefix) else { continue }
-            let indentation = line.distance(from: line.startIndex, to: text.startIndex)
+            let indentation = line[..<text.startIndex].reduce(0) { column, character in
+                character == "\t" ? (column / 8 + 1) * 8 : column + 1
+            }
             guard indentation < leastIndentation else { continue }
             cause = text.dropFirst(prefix.count)
             leastIndentation = indentation

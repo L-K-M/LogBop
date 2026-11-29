@@ -108,8 +108,8 @@ public struct LogRow: View {
                         Text("Showing \(preview.count) of \(entry.details.count) retained lines. Select the entry to see all retained lines.")
                             .font(.caption)
                     }
-                    if entry.omittedDetailCount > 0 {
-                        Text("\(entry.omittedDetailCount) additional lines exceeded the retention limit.")
+                    if let notice = entry.detailRetentionNotice {
+                        Text(notice)
                             .font(.caption)
                     }
                 }
@@ -185,21 +185,27 @@ public struct LogEntryInspector<CopyAction: View>: View {
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
             }
+            if let notice = entry.detailRetentionNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(entry.fullText)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                    if entry.omittedDetailCount > 0 {
-                        Text("\(entry.omittedDetailCount) additional lines exceeded the retention limit.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(entry.fullText)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(10)
+    }
+}
+
+private extension LogEntry {
+    var detailRetentionNotice: String? {
+        switch omittedDetailCount {
+        case 0: return nil
+        case 1: return "1 additional line exceeded the retention limit."
+        default: return "\(omittedDetailCount) additional lines exceeded the retention limit."
+        }
     }
 }
 
