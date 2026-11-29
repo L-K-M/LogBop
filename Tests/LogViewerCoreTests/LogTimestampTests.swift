@@ -25,4 +25,12 @@ final class LogTimestampTests: XCTestCase {
             XCTAssertNil(LogTimestamp.parse(text, timeZone: utc), text)
         }
     }
+
+    func testUsesTheOffsetOnEachSideOfADaylightSavingChange() throws {
+        let zurich = try XCTUnwrap(TimeZone(identifier: "Europe/Zurich"))
+        XCTAssertEqual(LogTimestamp.parse("31.03.2024 01:59:59", timeZone: zurich),
+                       Date(timeIntervalSince1970: 1_711_846_799))
+        XCTAssertEqual(LogTimestamp.parse("31.03.2024 03:00:00", timeZone: zurich),
+                       Date(timeIntervalSince1970: 1_711_846_800))
+    }
 }
