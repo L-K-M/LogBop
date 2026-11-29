@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import SwiftUI
 
 @main
@@ -70,7 +71,38 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(find(_:)) || NSApp.keyWindow is LogWindow
+        switch menuItem.action {
+        case #selector(find(_:)):
+            return NSApp.keyWindow is LogWindow
+        case #selector(toggleFollow(_:)):
+            menuItem.state = (NSApp.keyWindow as? LogWindow)?.state.follow == true ? .on : .off
+            return NSApp.keyWindow is LogWindow
+        case #selector(toggleWrap(_:)):
+            menuItem.state = (NSApp.keyWindow as? LogWindow)?.state.wrap == true ? .on : .off
+            return NSApp.keyWindow is LogWindow
+        case #selector(jumpToLatest(_:)):
+            return NSApp.keyWindow is LogWindow
+        default:
+            return true
+        }
+    }
+
+    @objc private func toggleFollow(_ sender: NSMenuItem) {
+        guard let window = NSApp.keyWindow as? LogWindow else { return }
+        window.state.follow.toggle()
+        sender.state = window.state.follow ? .on : .off
+    }
+
+    @objc private func toggleWrap(_ sender: NSMenuItem) {
+        guard let window = NSApp.keyWindow as? LogWindow else { return }
+        window.state.wrap.toggle()
+        sender.state = window.state.wrap ? .on : .off
+    }
+
+    @objc private func jumpToLatest(_ sender: Any?) {
+        guard let window = NSApp.keyWindow as? LogWindow else { return }
+        window.state.follow = true
+        window.state.jumpToLatestRequest += 1
     }
 
     private func showLog(_ url: URL) {
@@ -143,6 +175,18 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         edit.addItem(.separator())
         edit.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
 
+        let view = submenu("View", in: bar)
+        let follow = view.addItem(withTitle: "Follow New Entries", action: #selector(toggleFollow(_:)), keyEquivalent: "f")
+        follow.keyEquivalentModifierMask = [.command, .shift]
+        follow.target = self
+        let wrap = view.addItem(withTitle: "Wrap Long Lines", action: #selector(toggleWrap(_:)), keyEquivalent: "w")
+        wrap.keyEquivalentModifierMask = [.command, .shift]
+        wrap.target = self
+        view.addItem(.separator())
+        let jump = view.addItem(withTitle: "Jump to Latest", action: #selector(jumpToLatest(_:)), keyEquivalent: "j")
+        jump.keyEquivalentModifierMask = [.command, .shift]
+        jump.target = self
+
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
@@ -161,6 +205,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 @MainActor
 private final class LogWindow: NSWindow {
     let session: FileLogSession
+    let state = LogWindowState()
 
     init(url: URL) {
         session = FileLogSession(url: url)
@@ -171,6 +216,14 @@ private final class LogWindow: NSWindow {
         representedURL = url
         isReleasedWhenClosed = false
         contentMinSize = NSSize(width: 655, height: 370)
-        contentView = NSHostingView(rootView: FileLogView(session: session))
+        contentView = NSHostingView(rootView: FileLogView(session: session, state: state))
     }
+}
+
+/// Per-window view state that the app menu can reach without walking the view tree.
+@MainActor @Observable
+final class LogWindowState {
+    var follow = true
+    var wrap = true
+    var jumpToLatestRequest = 0
 }

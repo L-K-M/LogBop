@@ -8,6 +8,7 @@ public struct LogEntryList<TailMarker: View>: View {
     let highlight: NSRegularExpression?
     let follow: Bool
     let wrap: Bool
+    let jumpRequest: Int
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
     @Binding var selection: LogEntry.ID?
@@ -18,7 +19,8 @@ public struct LogEntryList<TailMarker: View>: View {
     let tailMarker: () -> TailMarker
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
-                follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
+                follow: Bool, wrap: Bool, jumpRequest: Int = 0, selectedEntry: LogEntry?,
+                diagnostics: LogFollowDiagnostics? = nil,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
                 onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
@@ -27,6 +29,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.highlight = highlight
         self.follow = follow
         self.wrap = wrap
+        self.jumpRequest = jumpRequest
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
         self._selection = selection
@@ -74,7 +77,7 @@ public struct LogEntryList<TailMarker: View>: View {
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
                                     tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0),
-                                    captureID: captureID) {
+                                    captureID: captureID, jumpRequest: jumpRequest) {
                     if let tail { proxy.scrollTo(tail.id, anchor: .bottom) }
                 }
                 .allowsHitTesting(false)

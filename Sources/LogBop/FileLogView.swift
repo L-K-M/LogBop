@@ -5,13 +5,17 @@ import SwiftUI
 
 struct FileLogView: View {
     let session: FileLogSession
+    @Bindable var state: LogWindowState
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
     @State private var selection: LogEntry.ID?
     @State private var expanded: Set<LogEntry.ID> = []
-    @State private var follow = true
-    @State private var wrap = true
+
+    init(session: FileLogSession, state: LogWindowState) {
+        self.session = session
+        self.state = state
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,8 +45,9 @@ struct FileLogView: View {
 
     private var entriesView: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                     expanded: $expanded, onCopy: { copy($0.fullText) },
+                     follow: state.follow, wrap: state.wrap, jumpRequest: state.jumpToLatestRequest,
+                     selectedEntry: selectedEntry, selection: $selection, expanded: $expanded,
+                     onCopy: { copy($0.fullText) },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }
                          query.logger = $0
@@ -120,11 +125,11 @@ struct FileLogView: View {
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
                 Spacer()
-                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
+                Toggle(isOn: $state.follow) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
                     .help("Scroll to new matching entries")
                     .accessibilityLabel("Follow new entries")
-                Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
+                Toggle(isOn: $state.wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
                     .help("Wrap long lines")
                     .accessibilityLabel("Wrap long lines")
