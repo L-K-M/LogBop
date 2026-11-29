@@ -7,7 +7,6 @@ private actor FileLogWorker {
     struct Snapshot: Sendable {
         var display: LogBuffer?
         var trimmed: Bool
-        var hadPreview: Bool
         var atEnd: Bool
         var waitingForFile: Bool
     }
@@ -23,7 +22,6 @@ private actor FileLogWorker {
 
     func poll() throws -> Snapshot {
         let update = try tail.poll()
-        let previousPreview = lastFragment != nil
         let changed = !update.lines.isEmpty || update.fragment != lastFragment || update.previousFragment != nil
         if update.startsNewFile {
             if let fragment = update.previousFragment { buffer.append([fragment]) }
@@ -36,7 +34,7 @@ private actor FileLogWorker {
         if changed, let fragment = update.fragment { display.append([fragment]) }
         return Snapshot(display: changed ? display : nil,
                         trimmed: omittedOlderLines || display.accumulator.droppedCount > 0,
-                        hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile)
+                        atEnd: update.atEnd, waitingForFile: update.waitingForFile)
     }
 }
 
@@ -64,9 +62,10 @@ final class FileLogSession {
                 let snapshot = try await worker.poll()
                 guard !Task.isCancelled else { return }
                 // A provisional EOF line can become a continuation on the
-                // preceding entry. Rebuild the projection if it changes.
+                // preceding entry. Keep the capture identity stable so the
+                // projection can replace the affected tail instead of
+                // discarding its incremental work.
                 if let display = snapshot.display {
-                    if snapshot.hadPreview { captureID = UUID() }
                     entries = display.accumulator.entries
                     counts = display.counts
                     revision += 1
