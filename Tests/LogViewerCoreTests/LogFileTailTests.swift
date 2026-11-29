@@ -75,21 +75,6 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
-    func testByteLimitAndLongLineClipping() throws {
-        try withFile { url in
-            try write("start\nlonger old line\nlast\n", to: url)
-            let suffix = try LogFileTail(url: url, historyBytes: 8).poll()
-            XCTAssertEqual(suffix.lines, ["last"])
-            XCTAssertTrue(suffix.omittedOlderLines)
-
-            let line = String(repeating: "x", count: 96 * 1024)
-            try write(line + "\nnext\n", to: url)
-            let view = try LogFileTail(url: url).poll()
-            XCTAssertEqual(view.lines.last, "next")
-            XCTAssertTrue(view.lines[0].hasSuffix(" [line truncated]"))
-        }
-    }
-
     func testLiveReplacementStartsAtFirstByteEvenWithTightHistoryLimits() throws {
         for rename in [true, false] {
             try withFile { url in
@@ -115,6 +100,21 @@ final class LogFileTailTests: XCTestCase {
                 XCTAssertEqual(update.lines, ["first line", "second line", "third line"])
                 XCTAssertFalse(update.omittedOlderLines)
             }
+        }
+    }
+
+    func testByteLimitAndLongLineClipping() throws {
+        try withFile { url in
+            try write("start\nlonger old line\nlast\n", to: url)
+            let suffix = try LogFileTail(url: url, historyBytes: 8).poll()
+            XCTAssertEqual(suffix.lines, ["last"])
+            XCTAssertTrue(suffix.omittedOlderLines)
+
+            let line = String(repeating: "x", count: 96 * 1024)
+            try write(line + "\nnext\n", to: url)
+            let view = try LogFileTail(url: url).poll()
+            XCTAssertEqual(view.lines.last, "next")
+            XCTAssertTrue(view.lines[0].hasSuffix(" [line truncated]"))
         }
     }
 }
