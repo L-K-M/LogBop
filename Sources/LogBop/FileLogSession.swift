@@ -50,26 +50,36 @@ final class FileLogSession {
     private(set) var captureID = UUID()
     private(set) var status: Status = .opening
     var findRequest = 0
+    private let publicationInterval: Duration
+    private let clock = ContinuousClock()
+    private var lastPublication: ContinuousClock.Instant?
 
     enum Status: Equatable {
         case opening, reading, watching, waitingForFile, failed(String)
     }
 
-    init(url: URL) { self.url = url }
+    init(url: URL, publicationInterval: Duration = .milliseconds(100)) {
+        self.url = url
+        self.publicationInterval = publicationInterval
+    }
 
     func read() async {
         let worker = FileLogWorker(url: url)
+        var unpublished: FileLogWorker.Snapshot?
         while !Task.isCancelled {
             do {
                 let snapshot = try await worker.poll()
                 guard !Task.isCancelled else { return }
-                // A provisional EOF line can become a continuation on the
-                // preceding entry. Rebuild the projection if it changes.
-                if let display = snapshot.display {
-                    if snapshot.hadPreview { captureID = UUID() }
+                if snapshot.display != nil { unpublished = snapshot }
+                if let next = unpublished, snapshot.atEnd || isPublicationDue, let display = next.display {
+                    // A provisional EOF line can become a continuation on the
+                    // preceding entry. Rebuild the projection if it changes.
+                    if next.hadPreview { captureID = UUID() }
                     entries = display.accumulator.entries
                     counts = display.counts
                     revision += 1
+                    lastPublication = clock.now
+                    unpublished = nil
                 }
                 if trimmed != snapshot.trimmed { trimmed = snapshot.trimmed }
                 let next: Status = snapshot.waitingForFile ? .waitingForFile : snapshot.atEnd ? .watching : .reading
@@ -85,5 +95,10 @@ final class FileLogSession {
             }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
         }
+    }
+
+    private var isPublicationDue: Bool {
+        guard let lastPublication else { return true }
+        return clock.now >= lastPublication + publicationInterval
     }
 }
