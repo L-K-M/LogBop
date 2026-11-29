@@ -163,7 +163,7 @@ public final class LogFileTail {
             if !skipLeadingFragment { appendFragment(data[start...]) }
         }
         update.atEnd = false
-        update.fragment = nil
+        update.fragment = fragmentText
     }
 
     private func appendFragment(_ data: Data) {
