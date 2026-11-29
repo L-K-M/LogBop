@@ -1,12 +1,8 @@
 # LogBop backlog
 
-A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17–#24: level counts across the full retained history, literal search matching the raw header line like regex mode, Find Next/Previous (⌘G/⇧⌘G) with Escape clearing the search field, a View menu with Follow/Wrap checkmarks synced to the focused window, File → Open Recent, status-bar file size and entries-per-second with a reduced-motion-aware meter, and drag & drop onto windows plus double-click rows and Copy as JSON. The remaining new findings from that pass are folded into the sections below.
+A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17–#24: level counts across the full retained history, literal search matching the raw header line like regex mode, Find Next/Previous (⌘G/⇧⌘G) with Escape clearing the search field, a View menu with Follow/Wrap checkmarks synced to the focused window, File → Open Recent, status-bar file size and entries-per-second with a reduced-motion-aware meter, and drag & drop onto windows plus double-click rows and Copy as JSON. A second pass added the work listed at the end. The remaining findings are folded into the sections below.
 
 ## Correctness and responsiveness
-
-### Keep the capture stable when the unterminated tail changes
-
-`FileLogSession.swift` swaps `captureID` for any update following a provisional fragment. `LogFilter` resets the projection, briefly publishes empty filtered results and loses the benefit of incremental updates. A provisional line can mature from its own row into a continuation of the preceding row. Carry the earliest affected entry ID through the worker snapshot and projection, keeping capture identity reserved for resets. Roll provisional selection and expansion forward only when the same logical entry survives. Test an unterminated AEM header growing across polls, a line changing from plain text to a frame, rotation with a fragment, and trimming that follows a temporary preview. Measure allocations and viewport jumps with 40,000 rows and a writer flushing fragments.
 
 ### Make file rotation and retention boundaries visible
 
@@ -28,19 +24,15 @@ Include an embedded-list fixture where the same last ID gains a longer wrapped m
 
 ### Define raw fidelity, retention and diagnostics together
 
-The UTF-8 tail normalizes CRLF and replaces invalid sequences. The accumulator skips blank lines, and app export adds a final newline. At entry and byte limits history can be evicted in chunks, including a single entry larger than the byte budget, and the status does not distinguish opening suffix from live eviction. Specify a separate byte-exact source range export or describe visible export explicitly as normalized captured entries. Test empty lines, blank-only files, a UTF-8 BOM at the start of a file or replacement, CRLF, unfinished lines, and an oversized trace. Decide whether a path first created during an active session should honor the opening suffix or replay from byte zero. Offer a local-only capture diagnostic for retained, skipped, clipped and expired counts.
+The UTF-8 tail normalizes CRLF and replaces invalid sequences. Blank lines are retained as details of the preceding entry, and app export adds a final newline. At entry and byte limits history can be evicted in chunks, including a single entry larger than the byte budget, and the status does not distinguish opening suffix from live eviction. Specify a separate byte-exact source range export or describe visible export explicitly as normalized captured entries. Test empty lines, blank-only files, a UTF-8 BOM at the start of a file or replacement, CRLF, unfinished lines, and an oversized trace. Decide whether a path first created during an active session should honor the opening suffix or replay from byte zero. Offer a local-only capture diagnostic for retained, skipped, clipped and expired counts.
 
 In `.automatic` format `LogEntry.retainedTextBytes` currently charges both the retained raw header and its parsed substrings, so a structured header counts twice against the byte budget and live history is evicted about twice as early as documented. Charge the retained header once and keep the parsed-field sum for `.aem` entries that have no raw header.
 
 Benchmark Copy Visible Entries at the full retained-byte budget. If string formatting stalls input, move it to a worker and write the pasteboard on the main actor while preserving user command ordering. For large saved exports, consider streaming the same normalized format into an atomic temporary destination. Make the export scope and retained-line omissions clear.
 
-### Preserve the raw header when the AEM level token is unrecognized
+### Keep level counts aligned with the retained history
 
-`AEMLogLine.parse` accepts any short token between the `*`s (e.g. `*VERBOSE*`) as a structured entry with level `.unknown`. In `.aem` format `originalHeader` is nil, so `headerLine` reconstructs `… *—* […` and copy/export shows a mangled line. Keep the original header whenever the level token is unrecognized, or reject unknown tokens in `.aem` mode. Test an unrecognized token, copy/export round-trip, and the level filter’s treatment of such entries.
-
-### Decide when a plain entry is finalized
-
-In `.automatic` format a line without a recognized level prefix is flushed immediately (`if prefixedLevel == .unknown, flush()`), so a following stack frame becomes its own entry instead of a continuation — `plain message` plus `    at Foo.bar(…)` splits into two rows. Decide explicitly whether plain lines stay open until the next non-continuation line (the `.aem` behavior), and test a trace split across poll batches and across the provisional fragment boundary.
+`LogBuffer` maintains per-level counts over a 20,000-entry window while the footer reports `X of Y` over up to 40,000 retained entries, so the filter pills and the footer can disagree on a long capture. Keep the count ring parallel to the retained entries and decrement on trim so both describe the same history. Add a test that crosses the window boundary with mixed levels.
 
 ## Search, sources and the macOS experience
 
@@ -62,17 +54,17 @@ The ISO recognizer labels a prefix but leaves timestamp and component as raw tex
 
 ### Make routine actions discoverable and remember local preferences
 
-Keyboard users currently get Find and basic edit/window commands. Add native View commands for follow, wrap, entry inspection and zoom, synchronize checks with the focused window, and remember type size and wrap separately from per-window live state. Add a fit-to-window/default restoration path, a compact control layout and an explicitly resizable or responsive welcome window. Verify activation via the Dock, File → Log Locations, keyboard-only use, VoiceOver and large system text. Consider opening folder shortcuts in a sheet attached to the welcome window.
+Keyboard users currently get Find and basic edit/window commands. Add native View commands for follow, wrap, entry inspection and zoom, synchronize checks with the focused window, and remember type size and wrap separately from per-window live state. Add a fit-to-window/default restoration path and a compact control layout. Verify activation via the Dock, File → Log Locations, keyboard-only use, VoiceOver and large system text. Consider opening folder shortcuts in a sheet attached to the welcome window.
 
 ### Refine the Memphis identity around a native macOS foundation
 
-The welcome's illustration and wordmark give the app a strong identity. The fixed 220-point hero leaves two independently scrolling narrow columns and several paths truncate early. Keep the colorful cut-paper art and shift more welcome height to useful sources, using responsive groups and contextual shortcuts. The viewer should use stable vertical spacing, readable selection and placeholders, and a quiet near-neutral reading surface with accents at status and actionable details. Review active/inactive, high-contrast, reduced-transparency and light/dark screenshots alongside VoiceOver labels. Prefer small native controls with a coherent palette over a custom window chrome.
+The welcome is now resizable and stacks its source groups when narrow; keep the colorful cut-paper art and shift more welcome height to useful sources, using responsive groups and contextual shortcuts. The viewer should use stable vertical spacing, readable selection and placeholders, and a quiet near-neutral reading surface with accents at status and actionable details. Review active/inactive, high-contrast, reduced-transparency and light/dark screenshots alongside VoiceOver labels. Prefer small native controls with a coherent palette over a custom window chrome.
 
 On a dark-appearance macOS 27.0.1 smoke test, the welcome had six system rows and one app row, leaving much of the app column empty. Try a shallower illustrated hero, a clearly marked discovery state, and one scroll area with stacked source groups as width shrinks. At 655 points, the structured message started around x=303 and the long logger lost much of its identifying name. Prototype an optional compact metadata line above the message and check its left edge in mixed structured and plain logs. Structured rows reserve time, severity and logger columns while plain rows start at the row inset; choose one message column (or a compact metadata line) so mixed structured and plain logs align. The footer repeats a low-contrast file path. Use the represented file in the title as the path affordance and reserve footer space for file state, filtering and retention. Group filter and view controls, reduce the stripe’s weight in the viewer, and try reserving aqua for live follow.
 
-### Show the date when the day changes, and track absolute line numbers
+### Add absolute line numbers
 
-The row’s time column shows only time-of-day, so in multi-day logs the date is invisible until a row is selected; show the date when the day changes (or at least in the column’s tooltip). Entries also do not know their file line number because the opening suffix starts mid-file; `LogFileTail` could count absolute line numbers from byte 0 of the current file and expose them on entries for "go to line" and copy fidelity.
+Entries do not know their file line number because the opening suffix starts mid-file; `LogFileTail` could count absolute line numbers from byte 0 of the current file and expose them on entries for "go to line" and copy fidelity. Use the number for a line-number column and a jump-to-line command, and test rotation, truncation and a first read that starts mid-line.
 
 ### Compact the controls into one row on wide windows
 
@@ -100,7 +92,7 @@ Try an opt-in collapse of adjacent repeated messages with a visible count and re
 
 ### Offer richer workflows once a single-file session is predictable
 
-Prototype an in-window source list or native tab set for three related logs, named filter presets and a bounded multi-source timeline with source attribution. Keep separate source capture identities and require explicit time-zone handling before sorting merged data. For sharing, add an opt-in preview of clipped or redacted rows with user-selected fields and no network transfer. Start with a small copy-selected-context workflow before expanding into session persistence.
+Prototype an in-window source list or native tab set for three related logs, named filter presets and a bounded multi-source timeline with source attribution. Keep separate source capture identities and require explicit time-zone handling before sorting merged data. For sharing, add an opt-in preview of clipped or redacted rows with user-selected fields and no network transfer. Expand the copy-selected-context workflow into session persistence.
 
 ## Library and distribution
 
@@ -111,3 +103,13 @@ The README names exposed types but omits a minimal host integration and the assu
 ### Plan distribution once the UX stabilizes
 
 The package script builds and ad-hoc signs one architecture. Define an app release build with versioned reproducible archives, a notarization path once signing credentials exist, and a smoke check on a clean Mac. Decide whether to retain the app’s alternate registration for generic plain text before expanding distribution. Keep CI tests/build on both operating systems and verify packaging manually on the oldest supported macOS.
+
+## Addressed in this pass (open PRs)
+
+- Stable capture across provisional tail fragments — PR #25.
+- Continuations and blank lines attach to a preceding plain entry — PR #27.
+- Raw header preserved for unrecognized AEM level tokens — PR #28.
+- Resizable, adaptive welcome and deminiaturize on reopen — PR #31.
+- Date separators for multi-day logs — PR #36.
+- Copy surrounding entries from the context menu — PR #40.
+- Pretty-printed JSON in the entry inspector — PR #52.
