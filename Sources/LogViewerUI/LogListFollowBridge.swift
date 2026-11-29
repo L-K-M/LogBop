@@ -88,6 +88,7 @@ struct LogListFollowBridge: NSViewRepresentable {
         private var generation = UUID()
         private var pending: Task<Void, Never>?
         private var completed = false
+        private var viewportSize: NSSize?
         private var isStopped = false
         private let retryLimit = 3
         /// CI metadata only; never controls scheduling or completion.
@@ -122,6 +123,10 @@ struct LogListFollowBridge: NSViewRepresentable {
 
         func layoutSettled(_ marker: MarkerView) {
             guard self.marker === marker else { return }
+            if viewportSize != marker.bounds.size {
+                viewportSize = marker.bounds.size
+                completed = false
+            }
             scheduleIfNeeded()
         }
 
