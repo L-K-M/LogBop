@@ -62,7 +62,6 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
@@ -90,7 +89,7 @@ public struct LogRow: View {
                 if entry.isStructured {
                     // Fixed columns keep level, logger and message aligned from row to row.
                     Text(entry.timeOfDay)
-                        .font(.body.monospacedDigit())
+                        .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .frame(width: Self.timeColumnWidth, alignment: .leading)
@@ -104,14 +103,10 @@ public struct LogRow: View {
                         .frame(width: loggerWidth, alignment: .leading)
                         .help(entry.logger + " · [" + entry.thread + "]")
                 } else if entry.level != .unknown {
-                    if differentiateWithoutColor {
-                        severity
-                    } else {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(entry.level.color)
-                            .frame(width: 3, height: 12)
-                            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
-                    }
+                    // A guessed level is shown as the same readable chip as a
+                    // structured level, never as a color-only bar.
+                    severity
+                        .frame(width: 47, alignment: .leading)
                 }
                 Text(highlighted(entry.message))
                     .font(.system(.callout, design: .monospaced))
@@ -165,9 +160,9 @@ public struct LogRow: View {
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
-    /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
+    /// Width of "00:00:00.000" in the row's monospaced-digit font, measured once.
     static let timeColumnWidth: CGFloat = {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
         return ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: font]).width) + 2
     }()
 
