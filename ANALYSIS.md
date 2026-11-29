@@ -1,5 +1,7 @@
 # LogBop backlog
 
+A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17–#24: level counts across the full retained history, literal search matching the raw header line like regex mode, Find Next/Previous (⌘G/⇧⌘G) with Escape clearing the search field, a View menu with Follow/Wrap checkmarks synced to the focused window, File → Open Recent, status-bar file size and entries-per-second with a reduced-motion-aware meter, and drag & drop onto windows plus double-click rows and Copy as JSON. The remaining new findings from that pass are folded into the sections below.
+
 ## Correctness and responsiveness
 
 ### Keep the capture stable when the unterminated tail changes
@@ -30,6 +32,14 @@ The UTF-8 tail normalizes CRLF and replaces invalid sequences. The accumulator s
 
 Benchmark Copy Visible Entries at the full retained-byte budget. If string formatting stalls input, move it to a worker and write the pasteboard on the main actor while preserving user command ordering. For large saved exports, consider streaming the same normalized format into an atomic temporary destination. Make the export scope and retained-line omissions clear.
 
+### Preserve the raw header when the AEM level token is unrecognized
+
+`AEMLogLine.parse` accepts any short token between the `*`s (e.g. `*VERBOSE*`) as a structured entry with level `.unknown`. In `.aem` format `originalHeader` is nil, so `headerLine` reconstructs `… *—* […` and copy/export shows a mangled line. Keep the original header whenever the level token is unrecognized, or reject unknown tokens in `.aem` mode. Test an unrecognized token, copy/export round-trip, and the level filter’s treatment of such entries.
+
+### Decide when a plain entry is finalized
+
+In `.automatic` format a line without a recognized level prefix is flushed immediately (`if prefixedLevel == .unknown, flush()`), so a following stack frame becomes its own entry instead of a continuation — `plain message` plus `    at Foo.bar(…)` splits into two rows. Decide explicitly whether plain lines stay open until the next non-continuation line (the `.aem` behavior), and test a trace split across poll batches and across the provisional fragment boundary.
+
 ## Search, sources and the macOS experience
 
 ### Give the user control of live follow
@@ -57,6 +67,18 @@ Keyboard users currently get Find and basic edit/window commands. Add native Vie
 The welcome's illustration and wordmark give the app a strong identity. The fixed 220-point hero leaves two independently scrolling narrow columns and several paths truncate early. Keep the colorful cut-paper art and shift more welcome height to useful sources, using responsive groups and contextual shortcuts. The viewer should use stable vertical spacing, readable selection and placeholders, and a quiet near-neutral reading surface with accents at status and actionable details. Review active/inactive, high-contrast, reduced-transparency and light/dark screenshots alongside VoiceOver labels. Prefer small native controls with a coherent palette over a custom window chrome.
 
 On a dark-appearance macOS 27.0.1 smoke test, the welcome had six system rows and one app row, leaving much of the app column empty. Try a shallower illustrated hero, a clearly marked discovery state, and one scroll area with stacked source groups as width shrinks. At 655 points, the structured message started around x=303 and the long logger lost much of its identifying name. Prototype an optional compact metadata line above the message and check its left edge in mixed structured and plain logs. The footer repeats a low-contrast file path. Use the represented file in the title as the path affordance and reserve footer space for file state, filtering and retention. Group filter and view controls, reduce the stripe’s weight in the viewer, and try reserving aqua for live follow.
+
+### Show the date when the day changes, and track absolute line numbers
+
+The row’s time column shows only time-of-day, so in multi-day logs the date is invisible until a row is selected; show the date when the day changes (or at least in the column’s tooltip). Entries also do not know their file line number because the opening suffix starts mid-file; `LogFileTail` could count absolute line numbers from byte 0 of the current file and expose them on entries for "go to line" and copy fidelity.
+
+### Compact the controls into one row on wide windows
+
+The toolbar always uses two rows; on wide windows the level pills, logger field, follow and wrap toggles could share one. Add a hover background on rows that have a stack trace so the expand button is discoverable in the plain list style.
+
+### Delightful, opt-in live feedback
+
+A reduced-motion-aware Memphis confetti burst when a file finishes its initial read, or when an ERROR first appears in an unfocused window; an optional (off-by-default) sound on a new ERROR while the window is not key. Also add `NSHumanReadableCopyright` so the About panel shows more than the version.
 
 ### Turn a busy stream into something you can navigate
 
