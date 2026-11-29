@@ -50,6 +50,9 @@ final class FileLogSession {
     private(set) var captureID = UUID()
     private(set) var status: Status = .opening
     var findRequest = 0
+    /// Viewer options owned by the session so menus can read and toggle them.
+    var follow = true
+    var wrap = true
 
     enum Status: Equatable {
         case opening, reading, watching, waitingForFile, failed(String)

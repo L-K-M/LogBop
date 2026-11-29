@@ -10,8 +10,8 @@ struct FileLogView: View {
     @State private var query = LogQuery()
     @State private var selection: LogEntry.ID?
     @State private var expanded: Set<LogEntry.ID> = []
-    @State private var follow = true
-    @State private var wrap = true
+    private var follow: Binding<Bool> { Binding(get: { session.follow }, set: { session.follow = $0 }) }
+    private var wrap: Binding<Bool> { Binding(get: { session.wrap }, set: { session.wrap = $0 }) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,7 +41,7 @@ struct FileLogView: View {
 
     private var entriesView: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                     follow: session.follow, wrap: session.wrap, selectedEntry: selectedEntry, selection: $selection,
                      expanded: $expanded, onCopy: { copy($0.fullText) },
                      onFilterLogger: {
                          guard !$0.isEmpty else { return }
@@ -120,11 +120,11 @@ struct FileLogView: View {
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
                 Spacer()
-                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
+                Toggle(isOn: follow) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
                     .help("Scroll to new matching entries")
                     .accessibilityLabel("Follow new entries")
-                Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
+                Toggle(isOn: wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
                     .help("Wrap long lines")
                     .accessibilityLabel("Wrap long lines")

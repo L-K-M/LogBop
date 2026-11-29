@@ -69,8 +69,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.session.findRequest += 1
     }
 
+    @objc private func toggleFollow(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.follow.toggle()
+    }
+
+    @objc private func toggleWrap(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.wrap.toggle()
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(find(_:)) || NSApp.keyWindow is LogWindow
+        guard let session = (NSApp.keyWindow as? LogWindow)?.session else {
+            return menuItem.action != #selector(find(_:)) && menuItem.action != #selector(toggleFollow(_:))
+                && menuItem.action != #selector(toggleWrap(_:))
+        }
+        switch menuItem.action {
+        case #selector(find(_:)):
+            return true
+        case #selector(toggleFollow(_:)):
+            menuItem.state = session.follow ? .on : .off
+        case #selector(toggleWrap(_:)):
+            menuItem.state = session.wrap ? .on : .off
+        default:
+            break
+        }
+        return true
     }
 
     private func showLog(_ url: URL) {
@@ -142,6 +164,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
         edit.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
+
+        let view = submenu("View", in: bar)
+        view.addItem(withTitle: "Follow New Entries", action: #selector(toggleFollow(_:)), keyEquivalent: "").target = self
+        view.addItem(withTitle: "Wrap Long Lines", action: #selector(toggleWrap(_:)), keyEquivalent: "").target = self
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
