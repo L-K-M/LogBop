@@ -44,6 +44,7 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
@@ -85,12 +86,14 @@ public struct LogRow: View {
                         .frame(width: loggerWidth, alignment: .leading)
                         .help(entry.logger + " · [" + entry.thread + "]")
                 } else if entry.level != .unknown {
-                    // Plain log messages already include their original level
-                    // when present. A small marker avoids repeating that text.
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(entry.level.color)
-                        .frame(width: 3, height: 12)
-                        .accessibilityLabel(entry.level.diagnosticAccessibilityName)
+                    if differentiateWithoutColor {
+                        severity
+                    } else {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(entry.level.color)
+                            .frame(width: 3, height: 12)
+                            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
+                    }
                 }
                 Text(highlighted(entry.message))
                     .font(.system(.callout, design: .monospaced))
@@ -125,6 +128,7 @@ public struct LogRow: View {
     private var severity: some View {
         Text(entry.level.label)
             .font(.system(.caption2, design: .monospaced).weight(.bold))
+            .lineLimit(1)
             .foregroundStyle(.primary)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
