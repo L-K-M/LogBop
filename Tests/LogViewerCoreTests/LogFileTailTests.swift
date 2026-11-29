@@ -140,6 +140,18 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testMaximumPayloadWithCRLFDoesNotClip() throws {
+        try withFile { url in
+            let payload = String(repeating: "x", count: 64 * 1024)
+            try write(payload + "\r", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().fragment, payload)
+
+            try append(Data(("\n" + payload + "x\r\n").utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, [payload, payload + " … [line truncated]"])
+        }
+    }
+
     func testClippingPreservesValidUTF8PrefixAndInternalCarriageReturn() throws {
         try withFile { url in
             let prefix = String(repeating: "x", count: 64 * 1024 - 1)

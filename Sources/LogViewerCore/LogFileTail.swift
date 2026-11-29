@@ -175,9 +175,11 @@ public final class LogFileTail {
 
     private var fragmentText: String? {
         guard !fragment.isEmpty else { return nil }
-        if fragment.count <= fragmentLimit {
-            let bytes = fragment.last == 13 ? fragment.dropLast() : fragment[...]
-            return String(decoding: bytes, as: UTF8.self)
+        // A CR immediately before LF does not count toward the payload limit.
+        // Keep the same normalization for a preview whose LF has yet to arrive.
+        let payloadCount = fragment.count - (fragment.last == 13 ? 1 : 0)
+        if payloadCount <= fragmentLimit {
+            return String(decoding: fragment.prefix(payloadCount), as: UTF8.self)
         }
 
         var end = fragmentLimit
