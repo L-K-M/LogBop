@@ -18,31 +18,17 @@ struct FileLogView: View {
             MemphisStripe()
             controls
             Divider()
-            LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                         follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                         expanded: $expanded, onCopy: { copy($0.fullText) },
-                         onFilterLogger: {
-                             guard !$0.isEmpty else { return }
-                             query.logger = $0
-                             query.loggerIsExact = true
-                         }, onSearch: {
-                             query.text = $0
-                             query.isRegex = false
-                         }) {
-                EmptyView()
-            }
-            .scrollContentBackground(.hidden)
-            .background(MemphisPalette.logSurface(colorScheme))
-            .overlay {
-                if filter.entries.isEmpty { emptyState }
-            }
-            if let entry = selectedEntry {
-                Divider()
-                LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
-                    Button("Copy Entry") { copy(entry.fullText) }
+            VSplitView {
+                entriesView
+                    .frame(minHeight: 115, maxHeight: .infinity)
+                    .layoutPriority(1)
+                if let entry = selectedEntry {
+                    LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
+                        Button("Copy Entry") { copy(entry.fullText) }
+                    }
+                    .frame(minHeight: 88, idealHeight: 170, maxHeight: .infinity)
+                    .background(MemphisPalette.panel(colorScheme))
                 }
-                .frame(height: 190)
-                .background(MemphisPalette.panel(colorScheme))
             }
             Divider()
             statusBar
@@ -51,6 +37,27 @@ struct FileLogView: View {
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
         .onDisappear { filter.stop() }
+    }
+
+    private var entriesView: some View {
+        LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
+                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                     expanded: $expanded, onCopy: { copy($0.fullText) },
+                     onFilterLogger: {
+                         guard !$0.isEmpty else { return }
+                         query.logger = $0
+                         query.loggerIsExact = true
+                     }, onSearch: {
+                         query.text = $0
+                         query.isRegex = false
+                     }) {
+            EmptyView()
+        }
+        .scrollContentBackground(.hidden)
+        .background(MemphisPalette.logSurface(colorScheme))
+        .overlay {
+            if filter.entries.isEmpty { emptyState }
+        }
     }
 
     private var controls: some View {

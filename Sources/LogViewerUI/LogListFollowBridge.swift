@@ -88,6 +88,7 @@ struct LogListFollowBridge: NSViewRepresentable {
         private var generation = UUID()
         private var pending: Task<Void, Never>?
         private var completed = false
+        private var viewportSize: NSSize?
         private var isStopped = false
         private let retryLimit = 3
         /// CI metadata only; never controls scheduling or completion.
@@ -122,6 +123,11 @@ struct LogListFollowBridge: NSViewRepresentable {
 
         func layoutSettled(_ marker: MarkerView) {
             guard self.marker === marker else { return }
+            if viewportSize != marker.bounds.size {
+                viewportSize = marker.bounds.size
+                cancelPending(reason: .configurationChanged)
+                completed = false
+            }
             scheduleIfNeeded()
         }
 
@@ -195,7 +201,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 configuration.diagnostics?.report(.followed(attempt))
                 configuration.diagnostics?.report(.diagnostic(.nativeFollowGeometry, count: configuration.count,
                     geometry: { Self.cachedGeometry(of: candidate, expectedCount: configuration.count) }))
-                scheduleCorrection(pass: 0, generation: generation)
+                if self.generation == generation { scheduleCorrection(pass: 0, generation: generation) }
             } else if attempt < retryLimit {
                 schedule(attempt: attempt + 1, generation: generation)
             } else {
@@ -258,7 +264,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             configuration.diagnostics?.report(.bottomCorrected(pass))
             configuration.diagnostics?.report(.diagnostic(.correctionGeometry, count: configuration.count, pass: pass,
                 geometry: { Self.cachedGeometry(of: table, expectedCount: configuration.count) }))
-            if pass == 0 { scheduleCorrection(pass: 1, generation: generation) }
+            if pass == 0, self.generation == generation { scheduleCorrection(pass: 1, generation: generation) }
         }
 
         private static func matches(_ table: NSTableView, marker: NSView, count: Int) -> Bool {

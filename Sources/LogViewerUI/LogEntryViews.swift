@@ -185,9 +185,20 @@ public struct LogEntryInspector<CopyAction: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(entry.level.label).font(.caption.weight(.bold)).foregroundStyle(entry.level.color)
-                Text(entry.timestamp).font(.caption.monospaced())
-                Text("[\(entry.thread)]").font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                if entry.level != .unknown {
+                    Text(entry.level.label).font(.caption.weight(.bold)).foregroundStyle(entry.level.color)
+                }
+                if !entry.timestamp.isEmpty {
+                    Text(entry.timestamp).font(.caption.monospaced())
+                }
+                if !entry.thread.isEmpty {
+                    Text(entry.thread)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(entry.thread)
+                }
                 if !entry.logger.isEmpty {
                     Text(entry.logger)
                         .font(.caption.monospaced())
@@ -198,9 +209,11 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .help(entry.logger)
                 }
                 Spacer()
-                Button("Filter Logger") {
-                    query.logger = entry.logger
-                    query.loggerIsExact = !entry.logger.isEmpty
+                if !entry.logger.isEmpty {
+                    Button("Filter Logger") {
+                        query.logger = entry.logger
+                        query.loggerIsExact = !entry.logger.isEmpty
+                    }
                 }
                 copyAction
                 Button(action: onClose) { Image(systemName: "xmark") }
@@ -214,6 +227,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.orange)
                     .textSelection(.enabled)
+                    .lineLimit(2)
+                    .help(cause)
             }
             if let notice = entry.detailRetentionNotice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
