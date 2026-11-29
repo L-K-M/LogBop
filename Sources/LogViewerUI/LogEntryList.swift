@@ -15,13 +15,15 @@ public struct LogEntryList<TailMarker: View>: View {
     let onCopy: (LogEntry) -> Void
     let onFilterLogger: (String) -> Void
     let onSearch: (String) -> Void
+    let onUserScrolledAway: (() -> Void)?
     let tailMarker: () -> TailMarker
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
-                onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
+                onSearch: @escaping (String) -> Void, onUserScrolledAway: (() -> Void)? = nil,
+                @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
         self.captureID = captureID
         self.highlight = highlight
@@ -34,6 +36,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.onCopy = onCopy
         self.onFilterLogger = onFilterLogger
         self.onSearch = onSearch
+        self.onUserScrolledAway = onUserScrolledAway
         self.tailMarker = tailMarker
     }
 
@@ -74,7 +77,7 @@ public struct LogEntryList<TailMarker: View>: View {
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
                                     tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0),
-                                    captureID: captureID) {
+                                    captureID: captureID, onUserScrolledAway: onUserScrolledAway) {
                     if let tail { proxy.scrollTo(tail.id, anchor: .bottom) }
                 }
                 .allowsHitTesting(false)

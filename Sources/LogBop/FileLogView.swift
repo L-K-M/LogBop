@@ -12,6 +12,8 @@ struct FileLogView: View {
     @State private var expanded: Set<LogEntry.ID> = []
     @State private var follow = true
     @State private var wrap = true
+    /// The newest entry ID when follow was last paused, used to count arrivals.
+    @State private var pausedLastID: Int?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,6 +38,9 @@ struct FileLogView: View {
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
+        .onChange(of: follow) { _, following in
+            if !following { pausedLastID = session.entries.last?.id }
+        }
         .onDisappear { filter.stop() }
     }
 
@@ -50,7 +55,7 @@ struct FileLogView: View {
                      }, onSearch: {
                          query.text = $0
                          query.isRegex = false
-                     }) {
+                     }, onUserScrolledAway: { follow = false }) {
             EmptyView()
         }
         .scrollContentBackground(.hidden)
@@ -120,9 +125,24 @@ struct FileLogView: View {
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
                 Spacer()
+                Button {
+                    follow = true
+                    pausedLastID = nil
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down.circle")
+                        if newEntryCount > 0 {
+                            Text(newEntryCount > 999 ? "999+" : "\(newEntryCount)")
+                                .font(.caption2.monospacedDigit())
+                        }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("Jump to latest entry")
+                .accessibilityLabel(newEntryCount > 0 ? "Jump to latest entry, \(newEntryCount) new" : "Jump to latest entry")
                 Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
-                    .help("Scroll to new matching entries")
+                    .help("Follow new entries. Scrolling up pauses follow.")
                     .accessibilityLabel("Follow new entries")
                 Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
@@ -201,6 +221,11 @@ struct FileLogView: View {
         let entries = session.entries
         let index = LogProjection.lowerBound(entries, id: selection)
         return index < entries.count && entries[index].id == selection ? entries[index] : nil
+    }
+
+    private var newEntryCount: Int {
+        guard !follow, let pausedLastID else { return 0 }
+        return max(0, (session.entries.last?.id ?? pausedLastID) - pausedLastID)
     }
 
     private func refresh() {

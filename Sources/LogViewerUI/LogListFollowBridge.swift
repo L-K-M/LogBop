@@ -13,6 +13,9 @@ struct LogListFollowBridge: NSViewRepresentable {
     var tailID: Int?
     var tailLayout: TailLayout
     var captureID: UUID
+    /// Called when the user scrolls up and away from the latest row while
+    /// follow is enabled. The host uses this to pause following.
+    var onUserScrolledAway: (() -> Void)?
     var fallback: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -29,7 +32,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                                       configuration: .init(diagnostics: diagnostics,
                                                            enabled: enabled, count: expectedCount,
                                                            tailID: tailID, tailLayout: tailLayout, captureID: captureID),
-                                      fallback: fallback)
+                                      fallback: fallback, onUserScrolledAway: onUserScrolledAway)
     }
 
     static func dismantleNSView(_ marker: MarkerView, coordinator: Coordinator) {
@@ -83,8 +86,10 @@ struct LogListFollowBridge: NSViewRepresentable {
         private weak var marker: MarkerView?
         private weak var table: NSTableView?
         private weak var observedWindow: NSWindow?
+        private weak var observedClipView: NSView?
         private var configuration: Configuration?
         private var fallback: (() -> Void)?
+        private var userScrolledAway: (() -> Void)?
         private var generation = UUID()
         private var pending: Task<Void, Never>?
         private var completed = false
@@ -93,14 +98,24 @@ struct LogListFollowBridge: NSViewRepresentable {
         private let retryLimit = 3
         /// CI metadata only; never controls scheduling or completion.
         private var diagnosticCorrectionPass: Int?
+        private var lastScrollProgress: CGFloat?
+        private var suppressScrollIntentUntil: Date?
 
-        deinit { NotificationCenter.default.removeObserver(self) }
+        deinit {
+            if let clip = observedClipView {
+                NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            NotificationCenter.default.removeObserver(self)
+        }
 
-        func configure(marker: MarkerView, configuration: Configuration, fallback: @escaping () -> Void) {
+        func configure(marker: MarkerView, configuration: Configuration, fallback: @escaping () -> Void,
+                       onUserScrolledAway: (() -> Void)? = nil) {
             self.marker = marker
             self.fallback = fallback
+            self.userScrolledAway = onUserScrolledAway
             isStopped = false
             observeWindow(marker.window)
+            observeScrollIfNeeded()
             let changed = self.configuration != configuration
             if changed {
                 cancelPending(reason: .configurationChanged)
@@ -114,9 +129,15 @@ struct LogListFollowBridge: NSViewRepresentable {
         func attachmentChanged(_ marker: MarkerView) {
             self.marker = marker
             table = nil
+            if let clip = observedClipView {
+                NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            observedClipView = nil
+            lastScrollProgress = nil
             cancelPending(reason: .attachmentChanged)
             completed = false
             observeWindow(marker.window)
+            observeScrollIfNeeded()
             Self.recordDiagnostic(.bridgeAttached, configuration: configuration)
             scheduleIfNeeded()
         }
@@ -128,6 +149,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 cancelPending(reason: .configurationChanged)
                 completed = false
             }
+            observeScrollIfNeeded()
             scheduleIfNeeded()
         }
 
@@ -135,11 +157,17 @@ struct LogListFollowBridge: NSViewRepresentable {
             isStopped = true
             cancelPending(reason: .stopped)
             NotificationCenter.default.removeObserver(self)
+            if let clip = observedClipView {
+                NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            observedClipView = nil
+            lastScrollProgress = nil
             observedWindow = nil
             marker = nil
             table = nil
             configuration = nil
             fallback = nil
+            userScrolledAway = nil
         }
 
         private func cancelPending(reason: LogFollowDiagnostics.Reason) {
@@ -151,6 +179,40 @@ struct LogListFollowBridge: NSViewRepresentable {
             generation = UUID()
             pending?.cancel()
             pending = nil
+        }
+
+        /// Observe the discovered table's clip view so a user scrolling up can
+        /// be distinguished from the bridge's own programmatic scrolling.
+        private func observeScrollIfNeeded() {
+            guard observedClipView == nil, let configuration, configuration.count > 0, let marker,
+                  let clip = (table ?? LogListFollowBridge.matchingTable(marker: marker, expectedCount: configuration.count))?
+                      .enclosingScrollView?.contentView else { return }
+            observedClipView = clip
+            NotificationCenter.default.addObserver(self, selector: #selector(clipViewScrolled),
+                                                    name: NSView.boundsDidChangeNotification, object: clip)
+        }
+
+        private func performProgrammatically(_ action: () -> Void) {
+            // Programmatic follow scrolling must not pause follow. The window
+            // also covers the async bottom correction that follows.
+            suppressScrollIntentUntil = Date().addingTimeInterval(0.15)
+            action()
+        }
+
+        @objc private func clipViewScrolled(_ notification: Notification) {
+            if let suppressed = suppressScrollIntentUntil, Date() < suppressed { return }
+            guard let marker, let configuration, configuration.enabled, let table,
+                  Self.matches(table, marker: marker, count: configuration.count) else { return }
+            let visible = table.visibleRect
+            // A bottom-anchored scroll view grows its origin as content is
+            // appended; only a decrease in this progress means the user moved
+            // toward the top. Content growth alone must not pause follow.
+            let progress = table.isFlipped ? visible.minY : -visible.maxY
+            let intent = FollowScrollPolicy(previousProgress: lastScrollProgress, progress: progress)
+            lastScrollProgress = progress
+            guard intent.didScrollUp else { return }
+            guard !LogListFollowBridge.isAtBottom(table, expectedCount: configuration.count) else { return }
+            userScrolledAway?()
         }
 
         private func scheduleIfNeeded() {
@@ -197,7 +259,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             if let candidate {
                 completed = true
                 configuration.diagnostics?.report(.nativeStarted(attempt))
-                candidate.scrollRowToVisible(configuration.count - 1)
+                performProgrammatically { candidate.scrollRowToVisible(configuration.count - 1) }
                 configuration.diagnostics?.report(.followed(attempt))
                 configuration.diagnostics?.report(.diagnostic(.nativeFollowGeometry, count: configuration.count,
                     geometry: { Self.cachedGeometry(of: candidate, expectedCount: configuration.count) }))
@@ -260,7 +322,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             // A newly realized wrapped/expanded row can grow beyond the height
             // estimate used by the first scroll. Correct only its last pixel
             // after layout, including when that row is taller than the viewport.
-            LogListFollowBridge.alignLastRowBottom(table, expectedCount: configuration.count)
+            performProgrammatically { LogListFollowBridge.alignLastRowBottom(table, expectedCount: configuration.count) }
             configuration.diagnostics?.report(.bottomCorrected(pass))
             configuration.diagnostics?.report(.diagnostic(.correctionGeometry, count: configuration.count, pass: pass,
                 geometry: { Self.cachedGeometry(of: table, expectedCount: configuration.count) }))
@@ -382,8 +444,34 @@ struct LogListFollowBridge: NSViewRepresentable {
         if !visible.contains(pixel) { _ = table.scrollToVisible(pixel) }
     }
 
+    /// True when the last row's edge is on screen. Used to avoid treating a
+    /// scroll that merely stops short of the bottom as intent to pause.
+    static func isAtBottom(_ table: NSTableView, expectedCount: Int) -> Bool {
+        guard expectedCount > 0, table.numberOfRows == expectedCount else { return true }
+        let row = table.rect(ofRow: expectedCount - 1)
+        let visible = table.visibleRect
+        guard row.width >= 1, row.height >= 1, !visible.isEmpty else { return true }
+        let edge = table.isFlipped ? row.maxY - 1 : row.minY
+        let pixel = NSRect(x: max(row.minX, min(visible.minX, row.maxX - 1)), y: edge, width: 1, height: 1)
+        return visible.contains(pixel)
+    }
+
     private static func sameRectangle(_ first: NSRect, _ second: NSRect) -> Bool {
         abs(first.minX - second.minX) <= 1 && abs(first.minY - second.minY) <= 1 &&
         abs(first.width - second.width) <= 1 && abs(first.height - second.height) <= 1
+    }
+}
+
+/// The pure decision behind auto-pausing follow. Scroll progress grows as the
+/// view moves toward the latest row; a decrease larger than one point means
+/// the user moved back toward earlier rows and follow should pause.
+struct FollowScrollPolicy: Equatable {
+    /// Progress before the change; nil on the first observation.
+    var previousProgress: CGFloat?
+    var progress: CGFloat
+
+    var didScrollUp: Bool {
+        guard let previousProgress else { return false }
+        return progress < previousProgress - 1
     }
 }
