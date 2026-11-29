@@ -21,6 +21,28 @@ final class LogFileTailTests: XCTestCase {
         try handle.write(contentsOf: bytes)
     }
 
+    func testMissingFileWaitsAndDistinguishesAnEmptyFileFromADirectory() throws {
+        try withFile { url in
+            let tail = LogFileTail(url: url)
+            let missing = try tail.poll()
+            XCTAssertTrue(missing.waitingForFile)
+            XCTAssertTrue(missing.atEnd)
+            XCTAssertTrue(missing.lines.isEmpty)
+
+            try write("", to: url)
+            let empty = try tail.poll()
+            XCTAssertFalse(empty.waitingForFile)
+            XCTAssertTrue(empty.lines.isEmpty)
+            try append(Data("arrived\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, ["arrived"])
+
+            try FileManager.default.removeItem(at: url)
+            XCTAssertTrue(try tail.poll().waitingForFile)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            XCTAssertThrowsError(try tail.poll())
+        }
+    }
+
     func testHistoryLimitAndAppendAcrossUTF8AndLineBoundaries() throws {
         try withFile { url in
             try write("old\nprevious\r\nlast\n", to: url)

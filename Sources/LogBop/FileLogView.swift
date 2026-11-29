@@ -115,8 +115,11 @@ struct FileLogView: View {
             case .failed(let message):
                 ContentUnavailableView("Couldn’t read the log", systemImage: "exclamationmark.triangle",
                                        description: Text(message))
-            case .watching, .waitingForFile:
+            case .watching:
                 ContentUnavailableView("Waiting for log entries", systemImage: "text.alignleft")
+            case .waitingForFile:
+                ContentUnavailableView("Waiting for the log file", systemImage: "clock",
+                                       description: Text("LogBop will start reading when the file appears."))
             }
         }
     }
