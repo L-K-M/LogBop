@@ -64,25 +64,37 @@ public struct LogLevelFilter: View {
 public struct LogRow: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showsWholeMessage = false
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
     var expanded: Bool
     var toggle: () -> Void
     var loggerWidth: CGFloat
+    var rowWidth: CGFloat
 
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
-        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, toggle: toggle)
+        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, rowWidth: 800, toggle: toggle)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, toggle: @escaping () -> Void) {
+         loggerWidth: CGFloat, rowWidth: CGFloat, toggle: @escaping () -> Void) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
+        self.rowWidth = rowWidth
         self.toggle = toggle
+    }
+
+    static let messageLineLimit = 4
+
+    var estimatedMessageLines: Int {
+        let reserved: CGFloat = entry.isStructured ? Self.timeColumnWidth + 47 + loggerWidth + 24 : entry.level == .unknown ? 0 : 11
+        let columns = max(20, Int(max(120, rowWidth - reserved - 60) / Self.messageCharacterWidth))
+        return entry.message.split(separator: "\n", omittingEmptySubsequences: false)
+            .reduce(0) { $0 + max(1, ($1.count + columns - 1) / columns) }
     }
 
     public var body: some View {
@@ -116,9 +128,16 @@ public struct LogRow: View {
                 }
                 LogText.text(entry.message, highlight: highlight, scheme: colorScheme)
                     .font(.system(.callout, design: .monospaced))
-                    .lineLimit(wrap ? nil : 1)
+                    .lineLimit(wrap ? (showsWholeMessage ? nil : Self.messageLineLimit) : 1)
                     .textSelection(.enabled)
                     .layoutPriority(1)
+                if wrap, estimatedMessageLines > Self.messageLineLimit {
+                    Button(showsWholeMessage ? "Show Less" : "Show All") { showsWholeMessage.toggle() }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                        .fixedSize()
+                        .accessibilityLabel(showsWholeMessage ? "Show less of the message" : "Show the whole \(estimatedMessageLines)-line message")
+                }
                 Spacer(minLength: 0)
                 if !entry.details.isEmpty {
                     Button(action: toggle) {
@@ -165,6 +184,11 @@ public struct LogRow: View {
             .background(entry.level.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
+
+    static let messageCharacterWidth: CGFloat = {
+        let font = NSFont.monospacedSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular)
+        return ("0" as NSString).size(withAttributes: [.font: font]).width
+    }()
 
     /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
     static let timeColumnWidth: CGFloat = {

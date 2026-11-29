@@ -39,7 +39,7 @@ public struct LogEntryList<TailMarker: View>: View {
 
     public var body: some View {
         GeometryReader { geometry in
-            list(loggerWidth: min(230, max(70, geometry.size.width * 0.2)))
+            list(loggerWidth: min(230, max(70, geometry.size.width * 0.2)), rowWidth: geometry.size.width)
         }
     }
 
@@ -55,13 +55,13 @@ public struct LogEntryList<TailMarker: View>: View {
         Button("Search for This Message") { onSearch(String(entry.message.prefix(60))) }
     }
 
-    private func list(loggerWidth: CGFloat) -> some View {
+    private func list(loggerWidth: CGFloat, rowWidth: CGFloat) -> some View {
         let tail = entries.last
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
             List(entries, selection: $selection) { entry in
                 LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                           loggerWidth: loggerWidth,
+                           loggerWidth: loggerWidth, rowWidth: rowWidth,
                            toggle: { toggleExpanded(entry.id) }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
@@ -94,11 +94,13 @@ private struct LogListRow<Menu: View>: View {
     let wrap: Bool
     let expanded: Bool
     let loggerWidth: CGFloat
+    let rowWidth: CGFloat
     let toggle: () -> Void
     let menu: () -> Menu
 
     var body: some View {
-        LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth, toggle: toggle)
+        LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth, rowWidth: rowWidth,
+               toggle: toggle)
             .contextMenu(menuItems: menu)
     }
 }
