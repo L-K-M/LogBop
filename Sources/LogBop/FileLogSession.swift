@@ -3,11 +3,12 @@ import LogViewerCore
 import Observation
 
 /// Keeps the session's file descriptor, parsing and projection input ordered.
-private actor FileLogWorker {
+actor FileLogWorker {
     struct Snapshot: Sendable {
         var display: LogBuffer?
+        /// The not-yet-terminated tail, shown live but kept out of history.
+        var preview: String?
         var trimmed: Bool
-        var hadPreview: Bool
         var atEnd: Bool
         var waitingForFile: Bool
     }
@@ -23,7 +24,6 @@ private actor FileLogWorker {
 
     func poll() throws -> Snapshot {
         let update = try tail.poll()
-        let previousPreview = lastFragment != nil
         let changed = !update.lines.isEmpty || update.fragment != lastFragment || update.previousFragment != nil
         if update.startsNewFile {
             if let fragment = update.previousFragment { buffer.append([fragment]) }
@@ -32,11 +32,12 @@ private actor FileLogWorker {
         if !update.lines.isEmpty { buffer.append(update.lines) }
         lastFragment = update.fragment
         omittedOlderLines = omittedOlderLines || update.omittedOlderLines
-        var display = buffer
-        if changed, let fragment = update.fragment { display.append([fragment]) }
-        return Snapshot(display: changed ? display : nil,
-                        trimmed: omittedOlderLines || display.accumulator.droppedCount > 0,
-                        hadPreview: previousPreview, atEnd: update.atEnd, waitingForFile: update.waitingForFile)
+        // The preview is published beside the real history, never inside it, so
+        // a fragment that matures cannot leave a duplicate entry behind.
+        return Snapshot(display: changed ? buffer : nil,
+                        preview: update.fragment,
+                        trimmed: omittedOlderLines || buffer.accumulator.droppedCount > 0,
+                        atEnd: update.atEnd, waitingForFile: update.waitingForFile)
     }
 }
 
@@ -44,6 +45,8 @@ private actor FileLogWorker {
 final class FileLogSession {
     let url: URL
     private(set) var entries: [LogEntry] = []
+    /// The unterminated tail currently being written, if any.
+    private(set) var preview: String?
     private(set) var counts: [LogLevel: Int] = [:]
     private(set) var trimmed = false
     private(set) var revision = 0
@@ -63,14 +66,17 @@ final class FileLogSession {
             do {
                 let snapshot = try await worker.poll()
                 guard !Task.isCancelled else { return }
-                // A provisional EOF line can become a continuation on the
-                // preceding entry. Rebuild the projection if it changes.
+                var publish = false
                 if let display = snapshot.display {
-                    if snapshot.hadPreview { captureID = UUID() }
                     entries = display.accumulator.entries
                     counts = display.counts
-                    revision += 1
+                    publish = true
                 }
+                if preview != snapshot.preview {
+                    preview = snapshot.preview
+                    publish = true
+                }
+                if publish { revision += 1 }
                 if trimmed != snapshot.trimmed { trimmed = snapshot.trimmed }
                 let next: Status = snapshot.waitingForFile ? .waitingForFile : snapshot.atEnd ? .watching : .reading
                 if status != next { status = next }
