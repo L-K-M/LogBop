@@ -15,7 +15,7 @@ final class RecentLogFilesTests: XCTestCase {
             var recent = RecentLogFiles(defaults: defaults)
             let first = URL(fileURLWithPath: "/tmp/logbop-first.log")
             let second = URL(fileURLWithPath: "/tmp/logbop-second.log")
-            recent.record(first)
+            recent.record(URL(fileURLWithPath: "/tmp/./logbop-first.log"))
             recent.record(second)
             recent.record(first)
             XCTAssertEqual(recent.urls.map(\.lastPathComponent), [first.lastPathComponent, second.lastPathComponent])
@@ -35,4 +35,16 @@ final class RecentLogFilesTests: XCTestCase {
             XCTAssertTrue(recent.urls.isEmpty)
         }
     }
+    func testDoesNotRecordExistingDirectories() throws {
+        try withDefaults { defaults in
+            var recent = RecentLogFiles(defaults: defaults)
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("LogBopRecentDirectory-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            recent.record(directory)
+            XCTAssertTrue(recent.urls.isEmpty)
+        }
+    }
+
 }

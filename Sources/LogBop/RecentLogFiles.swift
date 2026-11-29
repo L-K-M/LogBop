@@ -15,6 +15,7 @@ struct RecentLogFiles {
     }
 
     mutating func record(_ url: URL) {
+        guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) != true else { return }
         let path = url.standardizedFileURL.path
         var paths = defaults.stringArray(forKey: key) ?? []
         paths.removeAll { $0 == path }
