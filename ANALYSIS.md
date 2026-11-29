@@ -8,7 +8,11 @@ A second review pass on 2026-11-29 (tmp.md) implemented PRs #47–#50: case-inse
 
 ### Make file rotation and retention boundaries visible
 
-Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate whose rewritten bytes collide with the short anchor at the previous offset. The anchor is heuristic, so describe what LogBop guarantees and what it can only detect on a best-effort basis. `LogFileTail.read` advances offset and anchor before a chunk can throw, so a failed read can lose or misreport a boundary; stage bookkeeping until the batch is publishable.
+Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate whose rewritten bytes collide with the short anchor at the previous offset. The anchor is heuristic, so describe what LogBop guarantees and what it can only detect on a best-effort basis. `LogFileTail.read` advances offset and anchor before a chunk can throw, so a failed read can lose or misreport a boundary; stage bookkeeping until the batch is publishable. `poll` can also install a replacement before its first read succeeds. Inject a retryable failure after a successful chunk and after replacement attachment, preserve every emitted line exactly once, and report the boundary once.
+
+### Back off persistent read failures without giving up recovery
+
+A path that is a directory, a permission failure or another persistent error is retried on the same 350 ms cadence forever. Keep automatic recovery, but use bounded exponential backoff for unchanged failures and reset immediately when the file identity or error changes.
 
 ### Finish protecting regex work from pathological searches
 
@@ -32,7 +36,7 @@ The UTF-8 tail normalizes CRLF and replaces invalid sequences. Blank lines are c
 
 PR #48 fixed a double charge here: in `.automatic` format `LogEntry.retainedTextBytes` charged both the retained raw header and its parsed substrings, so a structured header counted twice against the byte budget and live history was evicted about twice as early as documented. The fix charges the retained header once and keeps the parsed-field sum for `.aem` entries that have no raw header. Re-measure retention and memory after merging.
 
-Benchmark Copy Visible Entries at the full retained-byte budget. If string formatting stalls input, move it to a worker and write the pasteboard on the main actor while preserving user command ordering. For large saved exports, consider streaming the same normalized format into an atomic temporary destination. Make the export scope and retained-line omissions clear.
+Benchmark copying and saving at the full retained-byte budget. Validate that background copy formatting preserves UI responsiveness and command ordering, and consider streaming large saved exports into an atomic temporary destination. Make the export scope and retained-line omissions clear.
 
 ### Keep level counts aligned with the retained history
 
@@ -60,13 +64,17 @@ The bright icon means the viewer will pin to the bottom again on the next update
 
 Literal and regex search now share one scope — the entry header (timestamp, level, thread, logger, message) plus details — so the `.*` toggle no longer changes which rows match. Matches solely in collapsed details can still show a result with no visible highlight, and the matched location is not surfaced. Add expand-to-match and next/previous hit shortcuts, share match-range semantics with the core matcher, and keep literal/regex agreement in tests. Add tests for composed and decomposed Unicode, case, field-only matches and anchored multiline expressions.
 
+### Make logger filtering explicit
+
+The exact/contains state is cryptic and can only be discovered through context actions. Use a small attached token or menu with contains/exact mode, a clear button and perhaps a result count. Document whether logger matching is case-sensitive. Keep the filter visibly applied when the field loses focus.
+
 ### Expand format coverage with opt-in, fixture-backed parsers
 
 The ISO recognizer labels a prefix but leaves timestamp and component as raw text. PRs #23 and #47 recognize lowercase levels (PR #47 also adds whole-word aliases, a time-only prefix, and a conservative leading-exception rule that stops prose such as “informational warning” from being misclassified); the prefix regex still accepts an unmatched opening bracket (`[INFO`), and the new time-only prefix form needs fixtures. Include explicit plain-text mode and fixtures for ambiguous prefixes alongside the structured formats. Start with fixture-backed NDJSON and syslog parsers behind per-source format selection, keep raw headers for inspection, and preserve mixed or malformed lines as plain text. Add nested exception and Go/Python multiline fixtures before broader automatic grouping. Make time zone a source setting and explicitly test repeated and nonexistent local times around DST. Preserve the current public Zurich default for existing callers until a compatible migration is defined. The AEM header parser requires a millisecond timestamp while `LogTimestamp.parse` also accepts `dd.MM.yyyy HH:mm:ss`; decide whether header precision is part of the format and test both.
 
 ### Add a recent-files and drag-to-open workflow
 
-File → Open Recent and a welcome-hero drag target now exist, and successful opens are recorded with `NSDocumentController`. Unify file opens from Finder, the picker, drops and the recent menu into one shared action. Verify several files, stale paths, reopening a minimized window and path aliases. Keep path identity separate from inode identity so two names that can rotate independently remain independent. Consider a sheet attached to the welcome window for folder shortcuts.
+File → Open Recent and a welcome-hero drag target now exist, and successful opens are recorded with `NSDocumentController`. Unify file opens from Finder, the picker, drops and the recent menu into one shared action. Verify several files, stale paths, reopening a minimized window and path aliases. Keep path identity separate from inode identity so two names that can rotate independently remain independent. Consider a sheet attached to the welcome window for folder shortcuts. Persist and restore the set of open log windows where appropriate, and make reopen choose a predictable window rather than dictionary-order `logWindows.values.first`.
 
 ### Make routine actions discoverable and remember local preferences
 
@@ -77,6 +85,14 @@ Keyboard users get Find and basic edit/window commands, plus a View menu with Fo
 The welcome is now resizable and stacks its source groups when narrow; keep the colorful cut-paper art and shift more welcome height to useful sources, using responsive groups and contextual shortcuts. The viewer should use stable vertical spacing, readable selection and placeholders, and a quiet near-neutral reading surface with accents at status and actionable details. The log row now uses one monospaced text size and shows guessed levels as a readable chip; a row is still exposed to VoiceOver as separate texts, so combine it into one coherent announcement with level, time, logger, message and trace count. Review active/inactive, high-contrast, reduced-transparency and light/dark screenshots alongside VoiceOver labels. Prefer small native controls with a coherent palette over a custom window chrome.
 
 On a dark-appearance macOS 27.0.1 smoke test, the welcome had six system rows and one app row, leaving much of the app column empty. Try a shallower illustrated hero, a clearly marked discovery state, and one scroll area with stacked source groups as width shrinks. At 655 points, the structured message started around x=303 and the long logger lost much of its identifying name. Prototype an optional compact metadata line above the message and check its left edge in mixed structured and plain logs. Structured rows reserve time, severity and logger columns while plain rows start at the row inset; choose one message column (or a compact metadata line) so mixed structured and plain logs align. The footer repeats a low-contrast file path. Use the represented file in the title as the path affordance and reserve footer space for file state, filtering and retention. Group filter and view controls, reduce the stripe’s weight in the viewer, and try reserving aqua for live follow. The `.*` and `Aa` toggle chips and the single-letter level pills are cryptic at a glance; try labeled switches or a grouped control with counts. The inspector is a single monospaced blob; a metadata grid plus a trace section with subtle separators would scan better.
+
+### Audit accessibility beyond labels
+
+Many controls have labels, but the app still needs a real VoiceOver and keyboard pass. Cover row expansion as one coherent row announcement, search-match state, follow-state changes, rotation/truncation, live append announcements, large text, differentiate-without-color and reduced motion. Any live “bop” animation must be nonessential and reduced-motion-aware.
+
+### Clean release artwork
+
+The generated icon is distinctive, but its source has noisy colored edge pixels and the tile is close to full-bleed compared with standard macOS icon composition. Clean the alpha edges or regenerate it, then verify 16/32 px legibility and Dock appearance in light and dark appearances.
 
 ### Add absolute line numbers
 
@@ -94,7 +110,6 @@ Smaller, cheap to prototype and easy to ship behind a default-off setting:
 
 - **Live-tail strip.** Show the unterminated tail in a pinned strip below the list with a pulsing marker, instead of a fake history row. This keeps partial lines out of search, counts and export, and makes “the writer is still typing” legible.
 - **Activity sparkline.** A thin time-bucketed severity/activity ribbon above the list. Hover shows counts; click jumps to the first entry in that bucket without changing the filter. Respect reduced motion.
-- **Match navigation.** Next/previous hit commands with a “12 / 340” indicator; expand the row and scroll the hit into view.
 - **Command palette.** A ⌘P palette over follow, wrap, jump-to-latest, copy visible, reveal, filter logger, level toggles and export.
 - **Relative time.** A toggle that shows “3s ago” next to the timestamp and updates live.
 - **Root-cause filter.** From the inspector, show only entries whose root cause matches the selected entry.
@@ -110,6 +125,8 @@ Smaller, cheap to prototype and easy to ship behind a default-off setting:
 Prototype a compact event rail with severity marks and rotation boundaries. Click a mark to jump without disrupting the filter. Add keyboard-set bookmarks with short user notes, then try a “Show Context” action that reveals surrounding entries while keeping the query recoverable. Cap markers and let aggregation follow retained IDs. Test with repetitive bursts, filtered gaps and history eviction before adding persistent storage. An optional, reduced-motion-aware Memphis motif can react quietly to live input without animating the log rows.
 
 Try an opt-in collapse of adjacent repeated messages with a visible count and reversible expansion. Define repetition by log level, logger and message, then decide how time gaps and changed stack traces break a run. Verify that copy, export and severity totals still represent the underlying entries.
+
+For structured timestamps, prototype subtle nondestructive time-gap markers when adjacent entries are separated by a configurable gap. This gives a stream shape without a full minimap, but requires explicit time-zone semantics. Stack traces need a more discoverable keyboard/double-click affordance; avoid making every row taller by default.
 
 ### Offer richer workflows once a single-file session is predictable
 
@@ -127,7 +144,15 @@ Prototype an in-window source list or native tab set for three related logs, nam
 
 ### Make the library easier to adopt and benchmark
 
-The README names exposed types but omits a minimal host integration and the assumptions around ascending IDs, mutable last entries, replacement markers and generation gating. Add an end-to-end snippet for embedded UI and a core-only CLI fixture for repeatable benchmarks. Document UI threading, completion semantics, count windows and the Linux-only core product. Expose a `LogBuffer.removeAll()` that clears history and the count window together; calling `accumulator.removeAll()` directly leaves `counts` describing entries that are no longer retained. Include follow assertions for wrapped and expanded last rows, a hidden/minimized window and a fallback framework path in repeatable macOS QA.
+The README names exposed types but omits a minimal host integration and the assumptions around ascending IDs, mutable last entries, replacement markers and generation gating. Add an end-to-end snippet for embedded UI and a core-only CLI fixture for repeatable benchmarks. Document UI threading, completion semantics, count windows, append dispositions and the Linux-only core product. Expose a `LogBuffer.removeAll()` that clears history and the count window together; calling `accumulator.removeAll()` directly leaves `counts` describing entries that are no longer retained. Include follow assertions for wrapped and expanded last rows, a hidden/minimized window and a fallback framework path in repeatable macOS QA.
+
+### Extract policy objects for app-level tests
+
+Recent-file storage, location discovery, parser selection, open/routing behavior and match navigation are easier to test when not embedded in AppDelegate or AppKit menu code. Continue extracting small deterministic policy types and use temporary user-defaults suites/filesystem roots in tests.
+
+### Strengthen visual and release verification
+
+Add a clean-Mac launch smoke test, plist/icon validation, and stored reference screenshots for welcome/viewer light/dark layouts at narrow and wide sizes. Cover high contrast, reduced transparency and large text where practical.
 
 ### Plan distribution once the UX stabilizes
 
@@ -135,17 +160,18 @@ The package script builds and ad-hoc signs one architecture. Define an app relea
 
 ## Addressed in this pass (open PRs)
 
-- Stable capture across provisional tail fragments — PR #25.
+- Stable capture across provisional tail fragments — PRs #25 and #30.
 - Continuations and blank lines attach to a preceding plain entry — PR #27.
-- Raw header preserved for unrecognized AEM level tokens — PR #28.
-- Resizable, adaptive welcome and deminiaturize on reopen — PR #31.
+- Raw header preserved for unrecognized AEM level tokens — PRs #28 and #34.
+- Resizable, adaptive welcome and deminiaturize on reopen — PRs #31 and #32.
 - Date separators for multi-day logs — PR #36.
 - Copy surrounding entries from the context menu — PR #40.
 - Pretty-printed JSON in the entry inspector — PR #52.
-- Literal and regex search share one scope; lowercase level prefixes recognized — PR #23.
+- Literal and regex search share one scope; lowercase level prefixes recognized — PRs #23 and #35.
 - Escape clears the search field — PR #26.
 - Keeps rows during capture changes; cancellable projection work — PR #33.
-- Recent files and drag-to-open — PR #39.
+- Recent files and drag-to-open — PRs #39, #37 and #43.
+- Background formatting and ordered pasteboard writes for Copy Visible Entries — PR #41.
 - View menu for follow, wrap and jump — PR #44.
 - Unified row typography and readable guessed levels — PR #45.
 - Lowercase and abbreviated level prefixes, conservative exception guessing, and standalone exception entries — PR #47.
