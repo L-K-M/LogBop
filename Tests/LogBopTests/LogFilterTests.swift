@@ -51,4 +51,37 @@ final class LogFilterTests: XCTestCase {
         XCTAssertTrue(filter.isApplied(query, captureID: capture))
         XCTAssertFalse(filter.isFiltering)
     }
+
+    @MainActor
+    func testRapidQueryEditsSettleOnTheLatestQuery() async throws {
+        let rows = (0..<50).map { LogEntry(id: $0, message: "message \($0)") }
+        let capture = UUID()
+        let filter = LogFilter()
+        defer { filter.stop() }
+        for index in 0..<10 {
+            filter.update(rows, revision: 1, captureID: capture, query: LogQuery(text: "message \(index)"))
+        }
+        let latest = LogQuery(text: "message 9")
+        try await waitForResult(filter, query: latest, capture: capture)
+        XCTAssertEqual(filter.entries.map(\.id), [9])
+        XCTAssertEqual(filter.highlight?.pattern, "message 9")
+    }
+
+    @MainActor
+    func testLiveRevisionsAreNotDebounced() async throws {
+        let capture = UUID()
+        let filter = LogFilter()
+        defer { filter.stop() }
+        filter.update([LogEntry(id: 0, message: "alpha")], revision: 1, captureID: capture,
+                      query: LogQuery(text: "alpha"))
+        try await waitForResult(filter, query: LogQuery(text: "alpha"), capture: capture)
+
+        filter.update([LogEntry(id: 0, message: "alpha"), LogEntry(id: 1, message: "alpha again")],
+                      revision: 2, captureID: capture, query: LogQuery(text: "alpha"))
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(60))
+        while filter.entries.count != 2, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(filter.entries.map(\.id), [0, 1])
+    }
 }

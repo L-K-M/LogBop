@@ -172,17 +172,47 @@ public struct LogRow: View {
     }()
 
     private func highlighted(_ text: String) -> AttributedString {
-        var attributed = AttributedString(text)
-        guard let highlight else { return attributed }
-        let range = NSRange(text.startIndex..., in: text)
-        for match in highlight.matches(in: text, range: range).prefix(50) {
-            guard let swiftRange = Range(match.range, in: text),
-                  let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
-                  let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { continue }
-            attributed[lower..<upper].backgroundColor = .yellow.opacity(0.45)
-            attributed[lower..<upper].foregroundColor = .primary
+        HighlightCache.attributed(text, regex: highlight)
+    }
+
+    /// Rows are re-evaluated often and repetitive logs reuse the same message
+    /// text, so highlighted attributions are cached by text and pattern. The
+    /// cache is bounded and main-actor only.
+    private struct HighlightKey: Hashable {
+        var text: String
+        var pattern: String
+        var options: UInt
+    }
+
+    private enum HighlightCache {
+        private static let lock = NSLock()
+        private static var storage: [HighlightKey: AttributedString] = [:]
+        private static let limit = 256
+
+        static func attributed(_ text: String, regex: NSRegularExpression?) -> AttributedString {
+            let key = HighlightKey(text: text, pattern: regex?.pattern ?? "", options: regex?.options.rawValue ?? 0)
+            lock.lock()
+            let cached = storage[key]
+            lock.unlock()
+            if let cached { return cached }
+
+            var attributed = AttributedString(text)
+            if let regex {
+                let range = NSRange(text.startIndex..., in: text)
+                for match in regex.matches(in: text, range: range).prefix(50) {
+                    guard let swiftRange = Range(match.range, in: text),
+                          let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
+                          let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { continue }
+                    attributed[lower..<upper].backgroundColor = .yellow.opacity(0.45)
+                    attributed[lower..<upper].foregroundColor = .primary
+                }
+            }
+            lock.lock()
+            if storage.count >= limit { storage.removeAll() }
+            storage[key] = attributed
+            lock.unlock()
+            return attributed
         }
-        return attributed
     }
 }
 
