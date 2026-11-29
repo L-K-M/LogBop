@@ -44,7 +44,9 @@ struct LogLocationsView: View {
                         LogLocationButton(location: location, accent: accent) { open(location.destination) }
                     }
                     if rows.isEmpty && !loading {
-                        Text("No known app log locations on this Mac.")
+                        Text(group == .system
+                             ? "No readable macOS log locations were found."
+                             : "No known app log locations on this Mac.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
