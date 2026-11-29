@@ -37,7 +37,10 @@ struct FileLogView: View {
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
-        .onDisappear { filter.stop() }
+        .onDisappear {
+            filter.stop()
+            copyEntriesTask?.cancel()
+        }
     }
 
     private var entriesView: some View {
@@ -211,19 +214,22 @@ struct FileLogView: View {
     }
 
     private func copy(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        enqueueCopy { text }
     }
 
     private func copyVisibleEntries() {
         let entries = filter.entries
+        enqueueCopy {
+            entries.map(\.fullText).joined(separator: "\n")
+        }
+    }
+
+    private func enqueueCopy(_ makeText: @escaping @Sendable () -> String) {
         let previous = copyEntriesTask
         copyEntriesTask = Task {
             await previous?.value
-            let text = await Task.detached(priority: .userInitiated) {
-                entries.map(\.fullText).joined(separator: "\n")
-            }.value
+            let text = await Task.detached(priority: .userInitiated, operation: makeText).value
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
