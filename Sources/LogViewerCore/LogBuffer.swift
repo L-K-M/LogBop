@@ -14,8 +14,13 @@ public struct LogBuffer: Sendable {
 
     @discardableResult
     public mutating func append(_ lines: [String]) -> [LogEntry] {
+        appendDetailed(lines).finalized
+    }
+
+    @discardableResult
+    public mutating func appendDetailed(_ lines: [String]) -> LogAccumulator.AppendResult {
         let nextID = accumulator.nextID
-        let finalized = accumulator.append(lines: lines)
+        let result = accumulator.appendDetailed(lines: lines)
         let start = LogProjection.lowerBound(accumulator.entries, id: nextID)
         for entry in accumulator.entries[start...] {
             levels.append(entry.level)
@@ -32,7 +37,7 @@ public struct LogBuffer: Sendable {
             levels.removeFirst(levelHead)
             levelHead = 0
         }
-        return finalized
+        return result
     }
 
     public mutating func flush() -> LogEntry? { accumulator.flush() }

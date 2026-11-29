@@ -53,6 +53,15 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.accumulator.entries.last?.level, .debug)
     }
 
+    func testLineDispositionsReportNewEntriesContinuationsAndIgnoredLines() {
+        var capture = LogAccumulator(format: .automatic)
+        let result = capture.appendDetailed(lines: [
+            "ERROR: failed", "  at example.App.run(App.java:1)", "", "plain text",
+        ])
+        XCTAssertEqual(result.lineDispositions, [.newEntry, .continuation, .ignored, .newEntry])
+        XCTAssertEqual(result.finalized.map(\.message), ["ERROR: failed", "plain text"])
+    }
+
     func testByteBudgetDropsOldEntriesAndKeepsCountsInSync() {
         var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic, maximumTextBytes: 26))
         buffer.append(["ERROR: old", "INFO: recent", "WARN: newest"])

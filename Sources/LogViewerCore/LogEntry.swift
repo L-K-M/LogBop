@@ -268,16 +268,48 @@ public struct LogAccumulator: Sendable {
         self.maximumTextBytes = maximumTextBytes.map { max(1, $0) }
     }
 
+    /// What the accumulator did with one input line.
+    public enum LineDisposition: Equatable, Sendable {
+        /// The line was blank and produced no entry or continuation.
+        case ignored
+        /// The line was classified as a continuation of the preceding entry.
+        case continuation
+        /// The line started a new entry, whether or not retention later evicted it.
+        case newEntry
+    }
+
+    /// The finalized entries plus the disposition of each input line.
+    public struct AppendResult: Equatable, Sendable {
+        public var finalized: [LogEntry]
+        public var lineDispositions: [LineDisposition]
+    }
+
     /// Appends lines; returns entries that became final.
     @discardableResult
     public mutating func append(lines: [String]) -> [LogEntry] {
+        append(lines: lines, recordingDispositions: false).finalized
+    }
+
+    /// Appends lines and reports how each line was classified. Live viewers can
+    /// use the first disposition to learn whether a previously provisional
+    /// fragment became its own entry or was absorbed into the preceding entry.
+    @discardableResult
+    public mutating func appendDetailed(lines: [String]) -> AppendResult {
+        append(lines: lines, recordingDispositions: true)
+    }
+
+    private mutating func append(lines: [String], recordingDispositions: Bool) -> AppendResult {
         var finalized: [LogEntry] = []
+        var dispositions: [LineDisposition]? = recordingDispositions ? [] : nil
+        dispositions?.reserveCapacity(lines.count)
         for line in lines {
+            var disposition: LineDisposition = .ignored
             if let header = AEMLogLine.parse(line) {
                 if let last = flush() { finalized.append(last) }
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
                              originalHeader: format == .automatic ? line : nil))
+                disposition = .newEntry
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
                 if entries[last].details.count < maximumDetailLines {
@@ -286,17 +318,20 @@ public struct LogAccumulator: Sendable {
                 } else {
                     entries[last].omittedDetailCount += 1
                 }
+                disposition = .continuation
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
                 let prefixedLevel = format == .automatic ? Self.prefixedLevel(line) : .unknown
                 let entry = LogEntry(id: nextID, level: prefixedLevel == .unknown ? Self.guessLevel(line) : prefixedLevel,
                                      message: line)
                 add(entry)
+                disposition = .newEntry
                 if prefixedLevel == .unknown, let last = flush() { finalized.append(last) }
             }
+            dispositions?.append(disposition)
         }
         trim()
-        return finalized
+        return AppendResult(finalized: finalized, lineDispositions: dispositions ?? [])
     }
 
     /// Finalizes the last entry (call when the stream is idle).
