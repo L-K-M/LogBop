@@ -16,7 +16,7 @@ struct LogBop {
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
-    private var cascadePoint = NSPoint.zero
+    private var cascadePoint: NSPoint?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -43,7 +43,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func windowWillClose(_ notification: Notification) {
         if let window = notification.object as? LogWindow {
             logWindows.removeValue(forKey: window.session.url)
-            if logWindows.isEmpty { cascadePoint = .zero }
+            if logWindows.isEmpty { cascadePoint = nil }
         } else if notification.object as? NSWindow === welcome {
             welcome = nil
         }
@@ -82,8 +82,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         let window = LogWindow(url: url)
         window.delegate = self
-        cascadePoint = window.cascadeTopLeft(from: cascadePoint)
         logWindows[url] = window
+        window.restoreOrPlace(cascadingFrom: logWindows.count > 1 ? cascadePoint : nil)
+        cascadePoint = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         window.makeKeyAndOrderFront(nil)
         welcome?.close()
     }
@@ -126,6 +127,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let app = submenu("LogBop", in: bar)
         app.addItem(withTitle: "About LogBop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
+        app.addItem(withTitle: "Hide LogBop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
         app.addItem(withTitle: "Quit LogBop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu("File", in: bar)
@@ -146,7 +152,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+
+        let help = submenu("Help", in: bar)
+        help.addItem(withTitle: "LogBop Help", action: #selector(showHelp(_:)), keyEquivalent: "?").target = self
+    }
+
+    @objc private func showHelp(_ sender: Any?) {
+        guard let url = URL(string: "https://github.com/L-K-M/LogBop#logbop") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func submenu(_ name: String, in bar: NSMenu) -> NSMenu {
@@ -161,7 +176,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 @MainActor
 private final class LogWindow: NSWindow {
     let session: FileLogSession
-
     init(url: URL) {
         session = FileLogSession(url: url)
         super.init(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 660),
@@ -172,5 +186,20 @@ private final class LogWindow: NSWindow {
         isReleasedWhenClosed = false
         contentMinSize = NSSize(width: 655, height: 370)
         contentView = NSHostingView(rootView: FileLogView(session: session))
+    }
+
+    func restoreOrPlace(cascadingFrom point: NSPoint?) {
+        if setFrameUsingName(autosaveName) {
+            setFrame(constrainFrameRect(frame, to: nil), display: false)
+        } else if let point {
+            setFrameTopLeftPoint(cascadeTopLeft(from: point))
+        } else {
+            center()
+        }
+        setFrameAutosaveName(autosaveName)
+    }
+
+    private var autosaveName: NSWindow.FrameAutosaveName {
+        "LogBop.window." + session.url.path
     }
 }

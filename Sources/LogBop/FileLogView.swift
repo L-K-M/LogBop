@@ -228,7 +228,7 @@ struct FileLogView: View {
         guard let window = NSApp.keyWindow else { return }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let destination = panel.url else { return }
-            Task {
+            Task { @MainActor in
                 do {
                     try await Task.detached(priority: .userInitiated) {
                         let identityKey: Set<URLResourceKey> = [.fileResourceIdentifierKey]
