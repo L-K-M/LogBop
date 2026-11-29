@@ -43,26 +43,30 @@ public struct LogEntryList<TailMarker: View>: View {
         }
     }
 
+    private func toggleExpanded(_ id: LogEntry.ID) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+    }
+
+    @ViewBuilder private func contextMenu(for entry: LogEntry) -> some View {
+        Button("Copy Entry") { onCopy(entry) }
+        if !entry.logger.isEmpty {
+            Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
+        }
+        Button("Search for This Message") { onSearch(String(entry.message.prefix(60))) }
+    }
+
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
             List(entries, selection: $selection) { entry in
-                LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                       loggerWidth: loggerWidth) {
-                    if expanded.contains(entry.id) { expanded.remove(entry.id) } else { expanded.insert(entry.id) }
-                }
+                LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
+                           loggerWidth: loggerWidth,
+                           toggle: { toggleExpanded(entry.id) }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
-                .contextMenu {
-                    Button("Copy Entry") { onCopy(entry) }
-                    if !entry.logger.isEmpty {
-                        Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
-                    }
-                    Button("Search for This Message") { onSearch(String(entry.message.prefix(60))) }
-                }
             }
             .listStyle(.plain)
             .font(.system(.callout, design: .monospaced))
@@ -81,5 +85,20 @@ public struct LogEntryList<TailMarker: View>: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+}
+
+private struct LogListRow<Menu: View>: View {
+    let entry: LogEntry
+    let highlight: NSRegularExpression?
+    let wrap: Bool
+    let expanded: Bool
+    let loggerWidth: CGFloat
+    let toggle: () -> Void
+    let menu: () -> Menu
+
+    var body: some View {
+        LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth, toggle: toggle)
+            .contextMenu(menuItems: menu)
     }
 }
