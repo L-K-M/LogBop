@@ -62,4 +62,18 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+
+    func testAutomaticByteBudgetChargesStructuredHeaderOnce() {
+        let header = "09.10.2026 14:23:45.123 *INFO* [main] com.example.App hello world"
+        // The raw header is 65 bytes. The automatic format stores it verbatim and
+        // also exposes parsed fields, but retention must charge it only once.
+        var capture = LogAccumulator(format: .automatic, maximumTextBytes: 100)
+        capture.append(lines: [header])
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(capture.entries.first?.fullText, header)
+
+        var tooSmall = LogAccumulator(format: .automatic, maximumTextBytes: 10)
+        tooSmall.append(lines: [header])
+        XCTAssertTrue(tooSmall.entries.isEmpty)
+    }
 }

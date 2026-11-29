@@ -80,8 +80,12 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     }
 
     fileprivate var retainedTextBytes: Int {
+        // In `.automatic` format `originalHeader` is the complete raw header and
+        // the parsed fields are its substrings; charge it once instead of twice.
+        if let originalHeader {
+            return details.reduce(originalHeader.utf8.count) { $0 + $1.utf8.count }
+        }
         let header = timestamp.utf8.count + thread.utf8.count + logger.utf8.count + message.utf8.count
-            + (originalHeader?.utf8.count ?? 0)
         return details.reduce(header) { $0 + $1.utf8.count }
     }
 
