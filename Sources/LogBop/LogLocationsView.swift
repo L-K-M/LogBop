@@ -7,10 +7,23 @@ struct LogLocationsView: View {
     let open: (LogLocation.Destination) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            column(.system, accent: MemphisPalette.aqua)
-            Divider()
-            column(.apps, accent: MemphisPalette.pink)
+        GeometryReader { geometry in
+            if geometry.size.width >= 620 {
+                HStack(spacing: 0) {
+                    column(.system, accent: MemphisPalette.aqua)
+                    Divider()
+                    column(.apps, accent: MemphisPalette.pink)
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        section(.system, accent: MemphisPalette.aqua)
+                        Divider()
+                        section(.apps, accent: MemphisPalette.pink)
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
         }
         .background(MemphisPalette.logSurface(colorScheme))
         .task {
@@ -22,40 +35,55 @@ struct LogLocationsView: View {
     }
 
     private func column(_ group: LogLocation.Group, accent: Color) -> some View {
-        let rows = locations.filter { $0.group == group }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(accent)
-                    .frame(width: 10, height: 10)
-                    .accessibilityHidden(true)
-                Text(group.rawValue)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MemphisPalette.panel(colorScheme))
-
+        VStack(spacing: 0) {
+            header(group, accent: accent)
             ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(rows) { location in
-                        LogLocationButton(location: location, accent: accent) { open(location.destination) }
-                    }
-                    if rows.isEmpty && !loading {
-                        Text("No known app log locations on this Mac.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(7)
-                    }
-                }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 4)
+                rows(group, accent: accent)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func section(_ group: LogLocation.Group, accent: Color) -> some View {
+        VStack(spacing: 0) {
+            header(group, accent: accent)
+            rows(group, accent: accent)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func header(_ group: LogLocation.Group, accent: Color) -> some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(accent)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
+            Text(group.rawValue)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(MemphisPalette.panel(colorScheme))
+    }
+
+    private func rows(_ group: LogLocation.Group, accent: Color) -> some View {
+        let rows = locations.filter { $0.group == group }
+        return LazyVStack(spacing: 4) {
+            ForEach(rows) { location in
+                LogLocationButton(location: location, accent: accent) { open(location.destination) }
+            }
+            if rows.isEmpty && !loading {
+                Text("No known app log locations on this Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(7)
+            }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 4)
     }
 }
 

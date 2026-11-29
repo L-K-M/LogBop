@@ -70,43 +70,47 @@ struct MemphisWelcome: View {
             MemphisStripe()
             LogLocationsView(open: openLocation)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(minWidth: 600, minHeight: 420)
     }
 
     private var hero: some View {
-        HStack(spacing: 0) {
-            MemphisArtwork()
-                .frame(width: 240)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-
-            VStack(alignment: .leading, spacing: 12) {
-                Text("LogBop")
-                    .font(.system(size: 48, weight: .black, design: .rounded))
-                    .tracking(-2.4)
-                    .foregroundStyle(MemphisPalette.pink)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Search logs, inspect stack traces, and follow new entries live.")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(action: openFiles) {
-                    Label("Open Log Files…", systemImage: "folder")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(MemphisPalette.ink)
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if geometry.size.width > 640 {
+                    MemphisArtwork()
+                        .frame(width: 240)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MemphisPalette.yellow)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .padding(.top, 4)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("LogBop")
+                        .font(.system(size: 48, weight: .black, design: .rounded))
+                        .tracking(-2.4)
+                        .foregroundStyle(MemphisPalette.pink)
+                        .accessibilityAddTraits(.isHeader)
+
+                    Text("Search logs, inspect stack traces, and follow new entries live.")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Button(action: openFiles) {
+                        Label("Open Log Files…", systemImage: "folder")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(MemphisPalette.ink)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MemphisPalette.yellow)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                    .padding(.top, 4)
+                }
+                .padding(.horizontal, 32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(MemphisPalette.ink)
         }
-        .background(MemphisPalette.ink)
     }
 }
 
