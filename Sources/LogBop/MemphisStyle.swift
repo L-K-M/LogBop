@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum MemphisPalette {
     static let ink = Color(red: 0.14, green: 0.09, blue: 0.24)
@@ -102,6 +103,10 @@ struct MemphisWelcome: View {
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 4)
+
+                Text("or drop files anywhere in this window")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.58))
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
