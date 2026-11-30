@@ -184,7 +184,7 @@ struct FileLogView: View {
                 }))
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 160)
-                    .help("Filter logs with structured logger names")
+                    .help("Show entries whose logger contains this text, ignoring case")
                 if query.loggerIsExact {
                     Button {
                         query.loggerIsExact = false
