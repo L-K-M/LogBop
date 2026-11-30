@@ -34,6 +34,10 @@ public enum LogLevel: Int, CaseIterable, Comparable, Sendable, Codable {
 public struct LogEntry: Identifiable, Equatable, Sendable {
     public let id: Int
     /// The timestamp exactly as logged, e.g. "09.10.2026 14:23:45.123".
+    ///
+    /// Changing a parsed field clears the captured raw header so that display,
+    /// search, copy and export use the edited value. Assigning the same value
+    /// is a no-op and keeps the captured text byte-for-byte.
     public var timestamp: String {
         didSet { if timestamp != oldValue { originalHeader = nil } }
     }
