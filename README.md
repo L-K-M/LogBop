@@ -16,17 +16,17 @@ Support/build-app.sh
 open -a "$PWD/dist/LogBop.app" /path/to/example.log
 ```
 
-The script builds an ad-hoc signed app for this Mac's architecture. You can also launch the app and choose **File → Open…** to open several files, each in its own window.
+The script builds an ad-hoc signed app for this Mac's architecture. Choose **File → Open…** or drop logs onto the welcome window or a viewer. Each file opens in its own window, and **File → Open Recent** remembers up to ten paths.
 
 The startup screen offers readable log locations under **macOS** and **Apps**. Files such as `/var/log/system.log` and `/var/log/install.log` open directly. Folder shortcuts open the file picker there. Choose **Unified Log** to open Apple's [Console](https://support.apple.com/guide/console/log-messages-cnsl1012/1.1/mac/27) for live macOS messages and reports.
 
-App shortcuts cover Chrome and Chromium, VS Code, Docker Desktop, Zoom, and Homebrew. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
+Shortcuts include crash reports, Simulator logs, Chrome and Chromium, VS Code, Docker Desktop, Zoom, JetBrains IDEs, Colima, and Homebrew services where available. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
 
-Use **⌘F** for literal search, or enable regular expressions and case-sensitive matching. Filter by level or by structured logger name. Select an entry to inspect its full text, expand its stack trace in place, or use the action menu to copy or save the visible entries. Turn off **Follow new entries** to read earlier rows while the file keeps updating.
+Use **⌘F** to search the full header and continuation lines, with optional regex and case-sensitive matching. Use **⌘G** or **⇧⌘G** to move among matches. Filter by level or logger, inspect a row or expand its stack trace, and copy or save visible rows from the action menu. Scroll up to pause follow, then choose **View → Jump to Latest** or press **⌘↓** to resume. The View menu also controls wrapping and text size.
 
 The **?** level toggle controls entries with no recognized level. The level buttons and the footer count across the full retained history.
 
-The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the file's path after rotation or truncation and preserves captured rows within those limits. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked. A core-library capture with a smaller custom byte budget keeps its newest entry even when that one entry exceeds the budget.
+The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the path after rotation or truncation and preserves captured rows within those limits. A still-growing line is shown separately until it is committed, so it stays out of results, counts, and exports. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked. A core-library capture with a smaller custom byte budget keeps its newest entry even when that one entry exceeds the budget.
 
 ## Swift package
 
