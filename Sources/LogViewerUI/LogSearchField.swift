@@ -29,7 +29,7 @@ public struct LogSearchField: NSViewRepresentable {
         field.target = context.coordinator
         field.action = #selector(Coordinator.searched(_:))
         field.recentsAutosaveName = "LogViewerSearchRecents"
-        field.searchMenuTemplate = Self.recentsMenu(for: field)
+        field.searchMenuTemplate = Self.recentsMenu()
         field.stringValue = text
         field.setAccessibilityLabel(prompt)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -60,14 +60,16 @@ public struct LogSearchField: NSViewRepresentable {
         }
     }
 
-    private static func recentsMenu(for field: NSSearchField) -> NSMenu {
+    /// The field constructs its dynamic search menu from this template and
+    /// manages the tagged items itself. In particular, the recents item must
+    /// not carry the field's action: it is activated with the menu item as
+    /// the sender, which is not an `NSSearchField`.
+    static func recentsMenu() -> NSMenu {
         let menu = NSMenu()
         let title = NSMenuItem(title: "Recent Searches", action: nil, keyEquivalent: "")
         title.tag = NSSearchField.recentsTitleMenuItemTag
         let recents = NSMenuItem(title: "Recents", action: nil, keyEquivalent: "")
         recents.tag = NSSearchField.recentsMenuItemTag
-        recents.target = field.target
-        recents.action = field.action
         let clear = NSMenuItem(title: "Clear Recent Searches", action: nil, keyEquivalent: "")
         clear.tag = NSSearchField.clearRecentsMenuItemTag
         menu.addItem(title)
@@ -87,8 +89,11 @@ public struct LogSearchField: NSViewRepresentable {
             focusRequest = parent.focusRequest
         }
 
-        @objc func searched(_ sender: NSSearchField) {
-            if parent.text != sender.stringValue { parent.text = sender.stringValue }
+        /// The field sends itself, but a menu item can reach this action too;
+        /// anything that is not a search field is ignored rather than crashing.
+        @objc func searched(_ sender: Any) {
+            guard let field = sender as? NSSearchField else { return }
+            if parent.text != field.stringValue { parent.text = field.stringValue }
         }
 
         @objc(control:textView:doCommandBySelector:)
