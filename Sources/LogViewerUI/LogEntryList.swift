@@ -10,6 +10,7 @@ public struct LogEntryList<TailMarker: View>: View {
     let follow: Bool
     let wrap: Bool
     let textScale: CGFloat
+    let showsRowSeparators: Bool
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
     let jumpRequest: Int
@@ -28,7 +29,8 @@ public struct LogEntryList<TailMarker: View>: View {
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
-                textScale: CGFloat = 1, jumpRequest: Int = 0, focusRequest: Int = 0,
+                textScale: CGFloat = 1, showsRowSeparators: Bool = true,
+                jumpRequest: Int = 0, focusRequest: Int = 0,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onKeyboardCopy: ((LogEntry) -> Void)? = nil,
                 onCopyContext: ((LogEntry) -> Void)? = nil, onCopyJSON: ((LogEntry) -> Void)? = nil,
@@ -41,6 +43,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.follow = follow
         self.wrap = wrap
         self.textScale = textScale
+        self.showsRowSeparators = showsRowSeparators
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
         self.jumpRequest = jumpRequest
@@ -133,6 +136,11 @@ public struct LogEntryList<TailMarker: View>: View {
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+                if !showsRowSeparators {
+                    LogListRowSeparators(count: entries.count)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }
