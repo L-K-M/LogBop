@@ -28,6 +28,23 @@ jobs:
           persist-credentials: false
       - run: swift test
 
+  core-minimum-toolchain:
+    name: Core tests (Linux, Swift 5.9)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Package.swift declares swift-tools-version 5.9, but the job above uses the
+    # runner image's newer toolchain, where Linux Foundation has APIs that 5.9
+    # lacks (TimeZone.gmt arrived in Swift 6). Test the core on the declared floor.
+    # The image is pinned by its multi-arch index digest for the same reason the
+    # actions are pinned by SHA; the tag only documents which image the digest is.
+    container:
+      image: swift:5.9-jammy@sha256:006635153a77dfc9d096dfc954b362d9017f1560d74c357100b50429bf5174c7 # Swift 5.9.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test
+
   app:
     name: Test and build LogBop (macOS)
     runs-on: macos-15

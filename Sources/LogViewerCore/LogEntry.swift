@@ -226,6 +226,13 @@ public enum LogTimestamp {
                           minute: minute, second: second, millis: millis)
     }
 
+    /// Whether `text` is a timestamp `parse` accepts. Validity never depends on
+    /// a time zone, so this checks the fields without the date math.
+    static func isValid(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { components($0) } != nil
+    }
+
     /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
     public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
         var text = text
