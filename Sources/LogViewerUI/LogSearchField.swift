@@ -22,11 +22,14 @@ public struct LogSearchField: NSViewRepresentable {
         let field = NSSearchField()
         field.isEnabled = isEnabled
         field.placeholderString = prompt
-        field.sendsSearchStringImmediately = true
-        field.sendsWholeSearchString = false
+        field.sendsSearchStringImmediately = false
+        // The delegate filters live. Only submitted searches go to recents.
+        field.sendsWholeSearchString = true
         field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.searched(_:))
+        field.recentsAutosaveName = "LogViewerSearchRecents"
+        field.searchMenuTemplate = Self.recentsMenu(for: field)
         field.stringValue = text
         field.setAccessibilityLabel(prompt)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -57,6 +60,23 @@ public struct LogSearchField: NSViewRepresentable {
         }
     }
 
+    private static func recentsMenu(for field: NSSearchField) -> NSMenu {
+        let menu = NSMenu()
+        let title = NSMenuItem(title: "Recent Searches", action: nil, keyEquivalent: "")
+        title.tag = NSSearchField.recentsTitleMenuItemTag
+        let recents = NSMenuItem(title: "Recents", action: nil, keyEquivalent: "")
+        recents.tag = NSSearchField.recentsMenuItemTag
+        recents.target = field.target
+        recents.action = field.action
+        let clear = NSMenuItem(title: "Clear Recent Searches", action: nil, keyEquivalent: "")
+        clear.tag = NSSearchField.clearRecentsMenuItemTag
+        menu.addItem(title)
+        menu.addItem(recents)
+        menu.addItem(.separator())
+        menu.addItem(clear)
+        return menu
+    }
+
     @MainActor
     public final class Coordinator: NSObject, NSSearchFieldDelegate {
         var parent: LogSearchField
@@ -69,6 +89,19 @@ public struct LogSearchField: NSViewRepresentable {
 
         @objc func searched(_ sender: NSSearchField) {
             if parent.text != sender.stringValue { parent.text = sender.stringValue }
+        }
+
+        @objc(control:textView:doCommandBySelector:)
+        public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            if textView.string.isEmpty && parent.text.isEmpty {
+                control.window?.makeFirstResponder(nil)
+            } else {
+                textView.string = ""
+                control.stringValue = ""
+                parent.text = ""
+            }
+            return true
         }
 
         public func controlTextDidChange(_ notification: Notification) {

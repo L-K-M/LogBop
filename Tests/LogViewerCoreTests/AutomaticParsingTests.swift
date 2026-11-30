@@ -62,4 +62,41 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.info], 1)
         XCTAssertEqual(buffer.counts[.warn], 1)
     }
+
+    func testFrameAfterAPlainLineAttachesAsAContinuation() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["plain message", "    at example.App.run(App.java:1)"])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertFalse(entry.isStructured)
+        XCTAssertEqual(entry.details.count, 1)
+        XCTAssertTrue(entry.hasStackTrace)
+        XCTAssertEqual(capture.entries.count, 1)
+    }
+
+    func testConsecutivePlainLinesRemainSeparateEntries() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["first plain", "second plain"])
+        XCTAssertEqual(capture.entries.count, 2)
+        XCTAssertEqual(capture.entries.map(\.details.count), [0, 0])
+    }
+
+    func testBlankLinesAttachToThePrecedingEntry() throws {
+        var automatic = LogAccumulator(format: .automatic)
+        automatic.append(lines: ["first", "", "second"])
+        XCTAssertEqual(automatic.entries.count, 2)
+        XCTAssertEqual(automatic.entries.first?.details, [""])
+
+        var aem = LogAccumulator(format: .aem)
+        aem.append(lines: ["09.10.2026 14:23:45.123 *INFO* [main] logger first", "",
+                            "    at Foo.bar(Foo.java:1)"])
+        XCTAssertEqual(aem.entries.count, 1)
+        XCTAssertEqual(aem.entries.first?.details, ["", "    at Foo.bar(Foo.java:1)"])
+    }
+
+    func testLeadingBlankLinesAreIgnored() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["", "first"])
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(capture.entries.first?.message, "first")
+    }
 }
