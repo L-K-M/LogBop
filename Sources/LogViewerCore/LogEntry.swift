@@ -115,10 +115,26 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
             if indentation == 0 { break }
         }
         if let cause { return String(cause) }
-        return details.first { !$0.hasPrefix("\t") && !$0.hasPrefix(" ") && $0.contains("Exception") }
+        return details.first { line in
+            !line.hasPrefix("\t") && !line.hasPrefix(" ")
+                && (line.contains("Exception") || Self.isThrowableName(line.prefix(while: { $0 != ":" })))
+        }
     }
 
     public var hasStackTrace: Bool { details.contains(where: Self.isTraceFrame) }
+
+    /// The number of details up to and including the last one with visible text.
+    ///
+    /// Blank lines attach to the preceding entry for raw fidelity, so a log
+    /// that separates entries with empty lines leaves trailing blanks that
+    /// disclose nothing. Interior blank lines still count: they separate the
+    /// parts of chained tracebacks.
+    public var significantDetailCount: Int {
+        guard let last = details.lastIndex(where: { !ANSIText.visibleText(in: $0).allSatisfy(\.isWhitespace) }) else {
+            return 0
+        }
+        return last + 1
+    }
 
     fileprivate static func traceText(_ line: String) -> Substring {
         line.drop(while: { $0 == " " || $0 == "\t" })
@@ -127,6 +143,12 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     fileprivate static func isTraceFrame(_ line: String) -> Bool {
         let text = traceText(line)
         return text.startIndex != line.startIndex && text.hasPrefix("at ")
+    }
+
+    /// Whether a name ends like a Java throwable class, such as `OutOfMemoryError`.
+    /// Case-sensitive, so a level token (`ERROR:`) or prose (`Terror`) never qualifies.
+    fileprivate static func isThrowableName(_ name: Substring) -> Bool {
+        name.hasSuffix("Exception") || name.hasSuffix("Error") || name.hasSuffix("Throwable")
     }
 
     /// Parses an AEM timestamp in the source's time zone, defaulting to Europe/Zurich.
@@ -291,16 +313,23 @@ public struct LogAccumulator: Sendable {
     public mutating func append(lines: [String]) -> [LogEntry] {
         var finalized: [LogEntry] = []
         for line in lines {
-            if let header = AEMLogLine.parse(line) {
+            // Classify the text a terminal would show: escape sequences must not
+            // hide a level, shift AEM's fixed offsets or unindent a frame.
+            // Entries still store the raw line for styling, copy and export.
+            let visible = ANSIText.visibleText(in: line)
+            if let header = AEMLogLine.parse(visible) {
                 if let last = flush() { finalized.append(last) }
+                // Fields parsed from visible text cannot rebuild a styled raw
+                // header, so keep the raw line whenever it differs.
+                let keepsRawHeader = format == .automatic || header.level == .unknown || visible != line
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
-                             originalHeader: (format == .automatic || header.level == .unknown) ? line : nil,
+                             originalHeader: keepsRawHeader ? line : nil,
                              levelToken: header.levelToken))
                 lastEntryHasExplicitHeader = true
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? (entries[last].isStructured || line.isEmpty)
-                                     : (line.isEmpty || Self.isContinuation(line, afterExplicitHeader: lastEntryHasExplicitHeader)) {
+                                     : (line.isEmpty || Self.isContinuation(visible, afterExplicitHeader: lastEntryHasExplicitHeader)) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -309,8 +338,8 @@ public struct LogAccumulator: Sendable {
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
-                let prefixedLevel = Self.prefixedLevel(line)
-                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(line)
+                let prefixedLevel = Self.prefixedLevel(visible)
+                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(visible)
                 add(LogEntry(id: nextID, level: level, message: line))
                 lastEntryHasExplicitHeader = prefixedLevel != .unknown
             }
@@ -364,9 +393,7 @@ public struct LogAccumulator: Sendable {
     private static func guessExceptionLevel(_ line: String) -> LogLevel {
         guard let match = exceptionPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
-        let simpleName = line[range].split(separator: ".").last ?? ""
-        let folded = simpleName.lowercased()
-        return folded.hasSuffix("exception") || folded.hasSuffix("error") || folded.hasSuffix("throwable") ? .error : .unknown
+        return LogEntry.isThrowableName(line[range]) ? .error : .unknown
     }
 
     /// A level token at the start of a line, optionally after a date/time prefix.
@@ -389,13 +416,19 @@ public struct LogAccumulator: Sendable {
     private static func isContinuation(_ line: String, afterExplicitHeader: Bool) -> Bool {
         let text = LogEntry.traceText(line)
         let indented = text.startIndex != line.startIndex
-        let clause = text.split(separator: ":", maxSplits: 1).first
-        let isExceptionClause = clause?.hasSuffix("Exception") == true
-        return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
-            || LogEntry.isTraceFrame(line) || (indented && text.hasPrefix("... "))
-            // Indented exceptions can extend a plain entry. A qualified,
-            // unindented exception only continues an explicit log header.
-            || (isExceptionClause && (indented || (afterExplicitHeader && clause?.contains(".") == true)))
+        if text.hasPrefix("Caused by: ") || text.hasPrefix("Wrapped by: ") || text.hasPrefix("Suppressed: ")
+            || LogEntry.isTraceFrame(line) || (indented && text.hasPrefix("... ")) { return true }
+
+        let clause = text.prefix(while: { $0 != ":" })
+        guard LogEntry.isThrowableName(clause) else { return false }
+
+        // Indented throwables can extend a plain entry. An unindented one only
+        // continues an explicit log header, and only as a qualified class name.
+        // The JVM's `Exception in thread "main" java.lang.OutOfMemoryError: …`
+        // and `[ERROR]com.example.AppError: …` report failures of their own.
+        let isQualifiedName = clause.contains(".")
+            && clause.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "$" || $0 == "." }
+        return indented || (afterExplicitHeader && isQualifiedName)
     }
 }
 
@@ -446,6 +479,12 @@ public struct LogQuery: Equatable, Sendable {
 
     public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
 
+    /// Whether the entry passes the level and logger filters and its searched
+    /// text matches.
+    ///
+    /// A regex search here has no time limit and cannot be cancelled, so a
+    /// pattern that backtracks badly can block the caller for minutes.
+    /// `LogProjection` gives each line it searches a time budget instead.
     public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
         if !levels.contains(entry.level) { return false }
         if !matchesLogger(entry.logger) { return false }
@@ -468,7 +507,10 @@ public struct LogQuery: Equatable, Sendable {
             || (includeDetails && entry.details.contains { matches(ANSIText.visibleText(in: $0)) })
     }
 
+    /// Contains mode ignores case without the system locale, like text
+    /// search: a Turkish locale would fold "I" to a dotless "ı" and hide
+    /// `IndexService` from the filter "index".
     func matchesLogger(_ name: String) -> Bool {
-        logger.isEmpty || (loggerIsExact ? name == logger : name.localizedCaseInsensitiveContains(logger))
+        logger.isEmpty || (loggerIsExact ? name == logger : name.range(of: logger, options: .caseInsensitive) != nil)
     }
 }

@@ -35,9 +35,25 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["2026-10-09T14:23:46.004Z [WaRn] mixed-case warning"]), [.warn])
     }
 
+    func testANSIColoredLinesAreClassifiedByTheirVisibleText() {
+        let colored = "\u{1B}[31mERROR\u{1B}[0m failed"
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [colored])
+        XCTAssertEqual(capture.entries.map(\.level), [.error])
+        XCTAssertEqual(capture.entries.first?.message, colored)
+
+        XCTAssertEqual(levels(["2026-11-30T10:00:00.123+0100\t\u{1B}[34mINFO\u{1B}[0m\tready"]), [.info])
+        XCTAssertEqual(levels(["\u{1B}[31mjava.io.IOException\u{1B}[0m: timeout"]), [.error])
+        XCTAssertEqual(levels(["\u{1B}[31minformational\u{1B}[0m"]), [.unknown])
+    }
+
     func testOnlyALeadingExceptionClassIsAnError() {
         XCTAssertEqual(levels(["java.io.IOException: timeout", "Exception in thread main", "Throwable failed"]), [.error, .error, .error])
         XCTAssertEqual(levels(["No exception was thrown", "The call completed without an Exception", "an Error occurred"]), [.unknown, .unknown, .unknown])
+    }
+
+    func testThrowableSuffixesAreCaseSensitive() {
+        XCTAssertEqual(levels(["java.lang.StackOverflowError", "Terror alert"]), [.error, .unknown])
     }
 
     func testLogLevelTokensIncludeAliases() {
@@ -97,5 +113,37 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(capture.entries.count, 2)
         XCTAssertEqual(capture.entries.last?.message, "MyException: boom")
         XCTAssertEqual(capture.entries.last?.details, [])
+    }
+
+    func testUnqualifiedErrorClausesStartTheirOwnEntries() {
+        for lines in [["INFO: ready", "Error: something"], ["ERROR: first", "MyError: boom"]] {
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: lines)
+            XCTAssertEqual(capture.entries.map(\.message), lines)
+            XCTAssertEqual(capture.entries.map(\.details), [[], []])
+        }
+    }
+
+    func testUncaughtThreadFailuresStartTheirOwnEntries() {
+        // The JVM prints `Exception in thread "…"` for a throwable nothing
+        // caught: a new failure, not part of the entry logged before it.
+        for throwable in ["java.lang.OutOfMemoryError: Java heap space", "java.lang.IllegalStateException: boom"] {
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: ["INFO: ready", "Exception in thread \"main\" \(throwable)",
+                                   "\tat example.App.main(App.java:3)"])
+            XCTAssertEqual(capture.entries.map(\.level), [.info, .error], throwable)
+            XCTAssertEqual(capture.entries.map(\.details.count), [0, 1], throwable)
+        }
+    }
+
+    func testLevelPrefixedLinesNamingAThrowableStartTheirOwnEntries() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [
+            "INFO: ready", "WARN Retrying after java.net.SocketTimeoutException",
+            "ERROR Uncaught java.lang.OutOfMemoryError: Java heap space",
+            "[ERROR]com.example.OutOfMemoryError: Java heap space",
+        ])
+        XCTAssertEqual(capture.entries.map(\.level), [.info, .warn, .error, .error])
+        XCTAssertEqual(capture.entries.map(\.details), [[], [], [], []])
     }
 }

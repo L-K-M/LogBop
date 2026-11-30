@@ -92,7 +92,10 @@ struct LogListFollowBridge: NSViewRepresentable {
         private weak var table: NSTableView?
         private weak var observedWindow: NSWindow?
         private weak var observedScrollView: NSScrollView?
-        private var lastScrollProgress: CGFloat?
+        /// High-water mark of live-scroll progress (see `FollowScrollPolicy`).
+        /// Each of the bridge's own scrolls sets it to the actual position,
+        /// since the tail sits higher after content or layout shrinks.
+        private var scrollBaseline: CGFloat?
         private var onUserScrolledAway: (() -> Void)?
         private var configuration: Configuration?
         private var fallback: (() -> Void)?
@@ -100,6 +103,9 @@ struct LogListFollowBridge: NSViewRepresentable {
         private var pending: Task<Void, Never>?
         private var completed = false
         private var viewportSize: NSSize?
+        private var selectionReveal: Task<Void, Never>?
+        /// The viewport height before the shrinks a pending reveal covers.
+        private var heightBeforeShrink: CGFloat?
         private var isStopped = false
         private let retryLimit = 3
         /// CI metadata only; never controls scheduling or completion.
@@ -129,6 +135,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             table = nil
             observeScrollView(nil)
             cancelPending(reason: .attachmentChanged)
+            cancelSelectionReveal()
             completed = false
             observeWindow(marker.window)
             Self.recordDiagnostic(.bridgeAttached, configuration: configuration)
@@ -138,6 +145,13 @@ struct LogListFollowBridge: NSViewRepresentable {
         func layoutSettled(_ marker: MarkerView) {
             guard self.marker === marker else { return }
             if viewportSize != marker.bounds.size {
+                // Only a same-width shrink keeps every row's frame, so the
+                // selected row's frame now says where it was before. A new
+                // width can rewrap rows and move it.
+                if let previous = viewportSize, marker.bounds.width == previous.width,
+                   marker.bounds.height < previous.height {
+                    scheduleSelectionReveal(previousHeight: previous.height)
+                }
                 viewportSize = marker.bounds.size
                 cancelPending(reason: .configurationChanged)
                 completed = false
@@ -148,10 +162,11 @@ struct LogListFollowBridge: NSViewRepresentable {
         func stop() {
             isStopped = true
             cancelPending(reason: .stopped)
+            cancelSelectionReveal()
             NotificationCenter.default.removeObserver(self)
             observedWindow = nil
             observedScrollView = nil
-            lastScrollProgress = nil
+            scrollBaseline = nil
             onUserScrolledAway = nil
             marker = nil
             table = nil
@@ -166,7 +181,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 center.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: observedScrollView)
             }
             observedScrollView = scrollView
-            lastScrollProgress = nil
+            scrollBaseline = nil
             if let scrollView {
                 center.addObserver(self, selector: #selector(userDidScroll(_:)),
                                    name: NSScrollView.didLiveScrollNotification, object: scrollView)
@@ -177,8 +192,8 @@ struct LogListFollowBridge: NSViewRepresentable {
             guard let marker, let table, let configuration, configuration.needsFollow,
                   Self.matches(table, marker: marker, count: configuration.count) else { return }
             let next = Self.scrollProgress(of: table)
-            let intent = FollowScrollPolicy(previousProgress: lastScrollProgress, progress: next)
-            lastScrollProgress = next
+            let intent = FollowScrollPolicy(baseline: scrollBaseline, progress: next)
+            scrollBaseline = intent.nextBaseline
             guard intent.didScrollUp, !LogListFollowBridge.isAtBottom(table, expectedCount: configuration.count),
                   let onUserScrolledAway else { return }
             cancelPending(reason: .configurationChanged)
@@ -186,9 +201,18 @@ struct LogListFollowBridge: NSViewRepresentable {
             onUserScrolledAway()
         }
 
+        /// How far the viewport has scrolled toward the end of the list,
+        /// clamped to where it comes to rest there. An elastic bounce carries
+        /// the viewport past the table, and that overshoot must not raise the
+        /// high-water baseline: once an older row pushes the tail out of view,
+        /// even scrolling down would then pause follow.
         private static func scrollProgress(of table: NSTableView) -> CGFloat {
             let visible = table.visibleRect
-            return table.isFlipped ? visible.minY : -visible.maxY
+            // visibleRect stops at the table's edge; the clip view keeps the
+            // viewport's full height while it bounces.
+            let viewport = table.enclosingScrollView?.contentView.bounds.height ?? visible.height
+            return table.isFlipped ? min(visible.minY, table.bounds.maxY - viewport)
+                                   : -max(visible.maxY, table.bounds.minY + viewport)
         }
 
         private func cancelPending(reason: LogFollowDiagnostics.Reason) {
@@ -200,6 +224,42 @@ struct LogListFollowBridge: NSViewRepresentable {
             generation = UUID()
             pending?.cancel()
             pending = nil
+        }
+
+        /// A pane opening below the list, such as a selection inspector,
+        /// shortens it from the bottom. Follow pins the tail again; a paused
+        /// list keeps its top edge, so a row selected near the bottom would
+        /// end up hidden. The yield lets the table take its new height first,
+        /// as for the first follow attempt.
+        private func scheduleSelectionReveal(previousHeight: CGFloat) {
+            // Several shrinks before the reveal runs measure from the tallest.
+            heightBeforeShrink = max(heightBeforeShrink ?? 0, previousHeight)
+            guard selectionReveal == nil else { return }
+            selectionReveal = Task { [weak self] in
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self?.revealSelection()
+            }
+        }
+
+        private func revealSelection() {
+            let previousHeight = heightBeforeShrink
+            selectionReveal = nil
+            heightBeforeShrink = nil
+            guard !isStopped, let previousHeight, let marker, let configuration,
+                  !configuration.needsFollow, marker.window != nil else { return }
+            let cached = table.flatMap { Self.matches($0, marker: marker, count: configuration.count) ? $0 : nil }
+            guard let candidate = cached
+                    ?? LogListFollowBridge.matchingTable(marker: marker, expectedCount: configuration.count)
+            else { return }
+            table = candidate
+            LogListFollowBridge.revealSelectedRow(candidate, previousHeight: previousHeight)
+        }
+
+        private func cancelSelectionReveal() {
+            selectionReveal?.cancel()
+            selectionReveal = nil
+            heightBeforeShrink = nil
         }
 
         private func scheduleIfNeeded() {
@@ -248,7 +308,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 completed = true
                 configuration.diagnostics?.report(.nativeStarted(attempt))
                 candidate.scrollRowToVisible(configuration.count - 1)
-                lastScrollProgress = Self.scrollProgress(of: candidate)
+                scrollBaseline = Self.scrollProgress(of: candidate)
                 configuration.diagnostics?.report(.followed(attempt))
                 configuration.diagnostics?.report(.diagnostic(.nativeFollowGeometry, count: configuration.count,
                     geometry: { Self.cachedGeometry(of: candidate, expectedCount: configuration.count) }))
@@ -312,7 +372,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             // estimate used by the first scroll. Correct only its last pixel
             // after layout, including when that row is taller than the viewport.
             LogListFollowBridge.alignLastRowBottom(table, expectedCount: configuration.count)
-            lastScrollProgress = Self.scrollProgress(of: table)
+            scrollBaseline = Self.scrollProgress(of: table)
             configuration.diagnostics?.report(.bottomCorrected(pass))
             configuration.diagnostics?.report(.diagnostic(.correctionGeometry, count: configuration.count, pass: pass,
                 geometry: { Self.cachedGeometry(of: table, expectedCount: configuration.count) }))
@@ -433,6 +493,26 @@ struct LogListFollowBridge: NSViewRepresentable {
         let pixel = NSRect(x: max(row.minX, min(visible.minX, row.maxX - 1)), y: edge, width: 1, height: 1)
         if !visible.contains(pixel) { _ = table.scrollToVisible(pixel) }
     }
+
+    /// A table that gets shorter keeps its top edge (it is flipped), so rows
+    /// in the strip it lost leave the view. Scroll the selected row back if
+    /// it was fully visible at `previousHeight` and is cut off now; leave a
+    /// selection the user had already scrolled away from alone.
+    static func revealSelectedRow(_ table: NSTableView, previousHeight: CGFloat) {
+        let row = table.selectedRow
+        guard row >= 0 else { return }
+        let frame = table.rect(ofRow: row)
+        let visible = table.visibleRect
+        let slack = rowEdgeTolerance
+        guard !frame.isEmpty, !visible.isEmpty, frame.minY >= visible.minY - slack,
+              frame.maxY <= visible.minY + previousHeight + slack, frame.maxY > visible.maxY + slack else { return }
+        table.scrollRowToVisible(row)
+    }
+
+    /// Rows sized to their content can have fractional heights, so a row
+    /// can end a few hundredths of a point past a viewport whose size AppKit
+    /// rounds. Treat an overshoot below half a point as on screen.
+    private static let rowEdgeTolerance: CGFloat = 0.5
 
     static func isAtBottom(_ table: NSTableView, expectedCount: Int) -> Bool {
         guard expectedCount > 0, table.numberOfRows == expectedCount else { return true }

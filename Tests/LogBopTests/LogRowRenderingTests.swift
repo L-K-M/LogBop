@@ -6,6 +6,22 @@ import XCTest
 
 final class LogRowRenderingTests: XCTestCase {
     @MainActor
+    func testBlankDetailsAddNoStackTraceDisclosure() {
+        _ = NSApplication.shared
+        // The disclosure is the only trailing content, so it shows up in the
+        // row's ideal width.
+        func idealWidth(details: [String]) -> CGFloat {
+            let entry = LogEntry(id: 0, message: "Completed 200 OK in 10ms", details: details)
+            let row = LogRow(entry: entry, highlight: nil, wrap: false, expanded: false, toggle: {})
+            return NSHostingView(rootView: row).fittingSize.width
+        }
+
+        let withoutDetails = idealWidth(details: [])
+        XCTAssertEqual(idealWidth(details: ["", " ", "\u{1B}[0m"]), withoutDetails)
+        XCTAssertGreaterThan(idealWidth(details: ["    at A.b(A.java:1)", ""]), withoutDetails)
+    }
+
+    @MainActor
     func testQuietRowsRestoreOriginalTableGridStyle() {
         let original = NSTableView()
         let replacement = NSTableView()

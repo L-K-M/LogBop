@@ -42,9 +42,14 @@ public struct LogLevelFilter: View {
             HStack(spacing: 3) {
                 Text(symbol).font(.caption.weight(.bold))
                     .strikethrough(!active)
-                if count > 0 {
-                    Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                // The slot is as wide as its widest usual value, so the pills,
+                // and the logger field after them, stay put as counts arrive.
+                ZStack(alignment: .trailing) {
+                    Text(verbatim: Self.countSlotTemplate).hidden()
+                    Text(verbatim: Self.compactCount(count))
+                        .opacity(count == 0 ? 0.5 : 1)
                 }
+                .font(.caption2.monospacedDigit())
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -60,9 +65,28 @@ public struct LogLevelFilter: View {
         .accessibilityIdentifier("log-level-" + identifier)
         .help(help)
     }
+
+    /// The widest `compactCount` below 100,000. Larger counts widen their pill.
+    private static let countSlotTemplate = "9.9k"
+
+    /// A short pill count: exact below 1,000, then one floored decimal below
+    /// 10 units ("1.2k", never "10.0k"), then whole units ("40k", "12M").
+    /// The pill's help and accessibility value keep the exact count.
+    /// Not `.notation(.compactName)`: German and Swiss locales don't abbreviate
+    /// thousands ("40’000"), which would overflow the slot.
+    static func compactCount(_ count: Int) -> String {
+        guard count >= 1_000 else { return String(count) }
+
+        let (unit, suffix) = count >= 1_000_000 ? (1_000_000, "M") : (1_000, "k")
+        let whole = count / unit
+        guard whole < 10 else { return "\(whole)\(suffix)" }
+
+        return "\(whole).\(count % unit / (unit / 10))\(suffix)"
+    }
 }
 
 public struct LogRow: View {
+    private static let verticalPadding: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
     var entry: LogEntry
     var highlight: NSRegularExpression?
@@ -97,6 +121,9 @@ public struct LogRow: View {
     }
 
     public var body: some View {
+        // Trailing blank details stay in the entry but disclose nothing, so
+        // the chevron, its count and the double-click all use this count.
+        let traceLineCount = entry.significantDetailCount
         VStack(alignment: .leading, spacing: 2) {
             if let dateSeparator {
                 Text(dateSeparator)
@@ -122,16 +149,16 @@ public struct LogRow: View {
                     .font(metrics.font)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if !entry.details.isEmpty {
+                if traceLineCount > 0 {
                     Button(action: toggle) {
-                        Label("\(entry.details.count)", systemImage: expanded ? "chevron.down" : "chevron.right")
+                        Label("\(traceLineCount)", systemImage: expanded ? "chevron.down" : "chevron.right")
                             .font(.caption)
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderless)
                     // The greedy message would squeeze the count to nothing.
                     .fixedSize()
-                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(entry.details.count) \(entry.details.count == 1 ? "line" : "lines")")
+                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(traceLineCount) \(traceLineCount == 1 ? "line" : "lines")")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("log-stack-trace-\(entry.id)")
                     .help(entry.rootCause ?? "Stack trace")
@@ -156,10 +183,10 @@ public struct LogRow: View {
                 .padding(.leading, 24)
             }
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, Self.verticalPadding)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if !entry.details.isEmpty { toggle() }
+            if traceLineCount > 0 { toggle() }
         })
     }
 
@@ -216,6 +243,8 @@ public struct LogRow: View {
         let detailFont: Font
         let timeWidth: CGFloat
         let levelWidth: CGFloat
+        /// The height of a row showing one line of text, before list insets.
+        let singleLineRowHeight: CGFloat
 
         init(textScale: CGFloat = 1) {
             let scale = textScale.isFinite ? min(2, max(0.7, textScale)) : 1
@@ -229,6 +258,9 @@ public struct LogRow: View {
             let badgeFont = NSFont.monospacedSystemFont(ofSize: levelSize, weight: .bold)
             timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 2
             levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
+            // The time, logger and message columns all use this font.
+            let lineHeight = ceil(timeFont.ascender - timeFont.descender + timeFont.leading)
+            singleLineRowHeight = lineHeight + 2 * LogRow.verticalPadding
         }
     }
 }
