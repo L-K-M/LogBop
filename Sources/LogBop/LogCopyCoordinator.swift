@@ -51,13 +51,24 @@ final class LogCopyCoordinator {
         }
     }
 
+    /// Copies the clicked entry with up to five entries of surrounding context.
+    ///
+    /// The clicked row can be older than the retained history: a publication
+    /// may evict it between the menu opening and the action running. Capture IDs
+    /// are consecutive and eviction only removes the front, so an evicted entry
+    /// is copied first, followed by its surviving successors up to five IDs
+    /// later. A missing ID inside the retained range returns nil.
     @discardableResult
-    func copyContext(around id: LogEntry.ID, in entries: [LogEntry]) -> Task<Void, Never>? {
-        let index = LogProjection.lowerBound(entries, id: id)
-        guard index < entries.count, entries[index].id == id else { return nil }
-        let contextCount = 5
-        let start = max(0, index - contextCount)
-        let end = min(entries.count, index + contextCount + 1)
-        return copyEntries(entries[start..<end])
+    func copyContext(_ entry: LogEntry, in entries: [LogEntry]) -> Task<Void, Never>? {
+        let index = LogProjection.lowerBound(entries, id: entry.id)
+        if index < entries.count, entries[index].id == entry.id {
+            let contextCount = 5
+            let start = max(0, index - contextCount)
+            let end = min(entries.count, index + contextCount + 1)
+            return copyEntries(entries[start..<end])
+        }
+        guard let first = entries.first, entry.id < first.id else { return nil }
+        let limit = entry.id + 5
+        return copyEntries([entry] + entries.prefix { $0.id <= limit })
     }
 }

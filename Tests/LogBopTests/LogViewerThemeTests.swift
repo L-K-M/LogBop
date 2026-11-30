@@ -78,6 +78,34 @@ final class LogViewerThemeTests: XCTestCase {
         }
     }
 
+    /// The root cause is the most important line in the inspector: primary text on a light
+    /// error fill, with a leading rule that has to read as a shape in both appearances.
+    func testInspectorRootCauseCalloutMeetsContrast() throws {
+        try forEachStyle { themeUnderTest, level, scheme, style in
+            guard level == .error else { return }
+            let panel = try resolve(themeUnderTest.panel(scheme), in: scheme)
+            let fill = try resolve(style.accentFill.opacity(0.14), in: scheme).composited(over: panel)
+            let rule = try resolve(style.text, in: scheme).composited(over: fill)
+            assertContrast(rule, on: fill, atLeast: minimumShapeContrast,
+                           "\(themeUnderTest.name) root cause rule, \(scheme)")
+            let text = try resolve(Color.primary, in: scheme).composited(over: fill)
+            assertContrast(text, on: fill, atLeast: minimumTextContrast,
+                           "\(themeUnderTest.name) root cause text, \(scheme)")
+        }
+    }
+
+    /// The inspector logger uses the theme's information text color, which stays legible on
+    /// the light panel where `.teal` measured about 2.2:1.
+    func testInspectorLoggerMeetsContrast() throws {
+        try forEachStyle { themeUnderTest, level, scheme, style in
+            guard level == .info else { return }
+            let panel = try resolve(themeUnderTest.panel(scheme), in: scheme)
+            let text = try resolve(style.text, in: scheme).composited(over: panel)
+            assertContrast(text, on: panel, atLeast: minimumTextContrast,
+                           "\(themeUnderTest.name) inspector logger, \(scheme)")
+        }
+    }
+
     func testViewsWithoutThemeUseStandardTheme() {
         let theme = EnvironmentValues().logViewerTheme
         for scheme in schemes {
