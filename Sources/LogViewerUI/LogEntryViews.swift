@@ -42,9 +42,14 @@ public struct LogLevelFilter: View {
             HStack(spacing: 3) {
                 Text(symbol).font(.caption.weight(.bold))
                     .strikethrough(!active)
-                if count > 0 {
-                    Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                // The slot is as wide as its widest usual value, so the pills,
+                // and the logger field after them, stay put as counts arrive.
+                ZStack(alignment: .trailing) {
+                    Text(verbatim: Self.countSlotTemplate).hidden()
+                    Text(verbatim: Self.compactCount(count))
+                        .opacity(count == 0 ? 0.5 : 1)
                 }
+                .font(.caption2.monospacedDigit())
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -59,6 +64,24 @@ public struct LogLevelFilter: View {
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("log-level-" + identifier)
         .help(help)
+    }
+
+    /// The widest `compactCount` below 100,000. Larger counts widen their pill.
+    private static let countSlotTemplate = "9.9k"
+
+    /// A short pill count: exact below 1,000, then one floored decimal below
+    /// 10 units ("1.2k", never "10.0k"), then whole units ("40k", "12M").
+    /// The pill's help and accessibility value keep the exact count.
+    /// Not `.notation(.compactName)`: German and Swiss locales don't abbreviate
+    /// thousands ("40’000"), which would overflow the slot.
+    static func compactCount(_ count: Int) -> String {
+        guard count >= 1_000 else { return String(count) }
+
+        let (unit, suffix) = count >= 1_000_000 ? (1_000_000, "M") : (1_000, "k")
+        let whole = count / unit
+        guard whole < 10 else { return "\(whole)\(suffix)" }
+
+        return "\(whole).\(count % unit / (unit / 10))\(suffix)"
     }
 }
 

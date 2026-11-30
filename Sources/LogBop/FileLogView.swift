@@ -34,7 +34,9 @@ struct FileLogView: View {
                 }
             }
             Divider()
-            statusBar
+            LogStatusBar(status: session.status, visibleCount: filter.isFiltering ? nil : filter.entries.count,
+                         totalCount: session.entries.count, omitsOlderEntries: session.trimmed,
+                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond)
         }
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
@@ -282,54 +284,6 @@ struct FileLogView: View {
         updated.loggerIsExact = false
         updated.levels = Set(LogLevel.allCases)
         query = updated
-    }
-
-    private var statusBar: some View {
-        HStack(spacing: 10) {
-            switch session.status {
-            case .opening, .reading:
-                Label("Reading", systemImage: "hourglass")
-            case .watching:
-                Label("Watching file", systemImage: "dot.radiowaves.left.and.right")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(MemphisPalette.ink)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(MemphisPalette.aqua, in: RoundedRectangle(cornerRadius: 4))
-            case .waitingForFile:
-                Label("Waiting for file", systemImage: "clock")
-            case .failed(let message):
-                Label("Read failed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(message)
-            }
-            Text(filter.isFiltering ? "Filtering…" : "\(filter.entries.count) of \(session.entries.count) entries")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            if session.trimmed {
-                Text("Older entries omitted").foregroundStyle(.secondary)
-            }
-            if let size = session.fileSize {
-                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file))
-                    .foregroundStyle(.secondary)
-                    .help("File size")
-            }
-            if session.entriesPerSecond > 0.5 {
-                BopMeter(rate: session.entriesPerSecond)
-                Text("\(session.entriesPerSecond, specifier: "%.0f") entries/s")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .help("New entries per second")
-            }
-            Spacer()
-            Text(session.url.path)
-                .lineLimit(1)
-                .truncationMode(.head)
-                .foregroundStyle(.tertiary)
-                .help(session.url.path)
-        }
-        .font(.caption)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(MemphisPalette.panel(colorScheme))
     }
 
     private var selectedEntry: LogEntry? {

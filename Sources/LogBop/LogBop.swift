@@ -354,7 +354,9 @@ private final class LogWindow: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 1020, height: 660),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         title = url.lastPathComponent
-        subtitle = url.deletingLastPathComponent().path
+        // The footer no longer repeats the path. The subtitle names the folder
+        // compactly, and the proxy icon's menu keeps the full path.
+        subtitle = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
         representedURL = url
         isReleasedWhenClosed = false
         registerForDraggedTypes([.fileURL])
