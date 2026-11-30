@@ -41,6 +41,29 @@ final class LogRowRenderingTests: XCTestCase {
         XCTAssertEqual(replacement.gridStyleMask, [.solidVerticalGridLineMask])
     }
 
+    @MainActor
+    func testLoggerCapacityMatchesTheRenderedColumnFont() {
+        func renderedWidth(_ count: Int, _ metrics: LogRow.Metrics) -> CGFloat {
+            NSHostingView(rootView: Text(String(repeating: "W", count: count)).font(metrics.font).fixedSize())
+                .fittingSize.width
+        }
+
+        for scale in [0.7, 1, 1.15 * 1.15, 2] as [CGFloat] {
+            let metrics = LogRow.Metrics(textScale: scale)
+            // 70 and 230 are the column's limits; 131 and 204 are its widths
+            // in a 655 pt and a 1020 pt window. They are whole points because
+            // `fittingSize` rounds the text's width up to one.
+            for width in [70, 131, 204, 230] as [CGFloat] {
+                let capacity = metrics.characterCapacity(for: width)
+                XCTAssertGreaterThan(capacity, 0)
+                XCTAssertLessThanOrEqual(renderedWidth(capacity, metrics), width, "scale \(scale), width \(width)")
+                XCTAssertGreaterThan(renderedWidth(capacity + 1, metrics), width, "scale \(scale), width \(width)")
+            }
+        }
+        XCTAssertLessThan(LogRow.Metrics(textScale: 2).characterCapacity(for: 204),
+                          LogRow.Metrics().characterCapacity(for: 204))
+    }
+
     func testTailLayoutChangesWhenWrappedMessageExpandsOrScales() {
         let collapsed = LogListFollowBridge.TailLayout(wrap: true, expanded: false, detailsCount: 0)
         var expanded = collapsed

@@ -73,6 +73,30 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Fits the logger into `maxLength` characters without cutting its class name.
+    ///
+    /// Packages shorten to their first letter from the left, one at a time, so the
+    /// most specific packages stay readable longest: at 28 characters,
+    /// `com.example.app.PaymentService` becomes `c.example.app.PaymentService`.
+    /// When the name is still too long with every package shortened, only the class
+    /// name remains; a class name longer than `maxLength` is returned whole for the
+    /// view to truncate.
+    public func abbreviatedLogger(maxLength: Int) -> String {
+        guard logger.count > maxLength else { return logger }
+        var components = logger.split(separator: ".").map(String.init)
+        guard let className = components.last else { return logger }
+        // Track the joined length rather than rejoining every candidate, which is
+        // quadratic for a malformed name with thousands of components.
+        var length = components.reduce(components.count - 1) { $0 + $1.count }
+        for index in components.indices.dropLast() {
+            let initial = String(components[index].prefix(1))
+            length -= components[index].count - initial.count
+            components[index] = initial
+            if length <= maxLength { return components.joined(separator: ".") }
+        }
+        return className
+    }
+
     /// The logged clock time without the date or time-zone suffix.
     public var timeOfDay: String {
         guard let match = Self.clockPattern?.firstMatch(in: timestamp, range: NSRange(timestamp.startIndex..., in: timestamp)),
