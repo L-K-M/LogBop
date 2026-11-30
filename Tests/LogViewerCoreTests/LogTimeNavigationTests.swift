@@ -1,0 +1,95 @@
+import Foundation
+import LogViewerCore
+import XCTest
+
+final class LogTimeNavigationTests: XCTestCase {
+    private let gmt = TimeZone(secondsFromGMT: 0)!
+
+    private func gmtMillis(_ text: String) -> Int64 {
+        let date = try! XCTUnwrap(LogTimestamp.parse(text, timeZone: gmt))
+        return Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    private func structured(_ id: Int, _ timestamp: String) -> LogEntry {
+        LogEntry(id: id, timestamp: timestamp, level: .info, thread: "main",
+                 logger: "com.example.A", message: "message \(id)",
+                 isStructured: true, levelToken: "INFO")
+    }
+
+    func testCivilMillisecondsMatchesFoundationInGMT() {
+        for text in ["01.01.1970 00:00:00.000", "30.11.2026 10:00:00.000",
+                     "30.11.2026 14:23:45.123", "29.02.2024 23:59:59.999"] {
+            XCTAssertEqual(LogTimestamp.civilMilliseconds(text), gmtMillis(text), text)
+        }
+        for text in ["29.02.2026 00:00:00.000", "31.04.2026 00:00:00.000", "2026-11-30 10:00:00"] {
+            XCTAssertNil(LogTimestamp.civilMilliseconds(text), text)
+        }
+    }
+
+    func testTargetParsingUsesTheReferenceDayForTimeOnlyInput() {
+        let reference = "30.11.2026 10:00:00.000"
+        let cases: [(String, String)] = [
+            ("14:23", "30.11.2026 14:23:00.000"),
+            ("14:23:45", "30.11.2026 14:23:45.000"),
+            ("14:23:45.123", "30.11.2026 14:23:45.123"),
+            ("14:23:45,1", "30.11.2026 14:23:45.100"),
+            ("14:23:45.12", "30.11.2026 14:23:45.120"),
+            ("30.11.2026 14:23", "30.11.2026 14:23:00.000"),
+            ("2026-11-30 14:23", "30.11.2026 14:23:00.000"),
+            ("2026-11-30T14:23", "30.11.2026 14:23:00.000")
+        ]
+        for (input, canonical) in cases {
+            XCTAssertEqual(LogTimeNavigation.target(for: input, referenceTimestamp: reference),
+                           gmtMillis(canonical), input)
+        }
+        XCTAssertEqual(LogTimeNavigation.target(for: "14:23", referenceTimestamp: "2026-11-30 10:00:00"),
+                       gmtMillis("30.11.2026 14:23:00.000"))
+    }
+
+    func testTargetParsingRejectsInvalidInput() {
+        let reference = "30.11.2026 10:00:00.000"
+        for input in ["", "   ", "25:00", "14:60", "14:23:45.1234", "14:23:45.",
+                      "30.02.2026 10:00", "31.04.2026 10:00", "10.00", "30.11.2026"] {
+            XCTAssertNil(LogTimeNavigation.target(for: input, referenceTimestamp: reference), input)
+        }
+        XCTAssertNil(LogTimeNavigation.target(for: "14:23", referenceTimestamp: nil))
+        XCTAssertNil(LogTimeNavigation.target(for: "14:23", referenceTimestamp: "not a timestamp"))
+    }
+
+    func testFirstIDScansInFileOrderAndPlainEntriesInheritTime() {
+        let entries = [
+            structured(0, "30.11.2026 10:00:00.000"),
+            LogEntry(id: 1, message: "plain"),
+            structured(2, "30.11.2026 10:05:00.000"),
+            LogEntry(id: 3, message: "plain"),
+            structured(4, "30.11.2026 11:00:00.000")
+        ]
+        let at = { LogTimeNavigation.target(for: $0, referenceTimestamp: nil) }
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 10:03")), in: entries), 2)
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 10:00")), in: entries), 0)
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 09:00")), in: entries), 0)
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 10:05")), in: entries), 2)
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 11:00")), in: entries), 4)
+        XCTAssertNil(LogTimeNavigation.firstID(atOrAfter: try! XCTUnwrap(at("30.11.2026 12:00")), in: entries))
+    }
+
+    func testFirstIDSkipsPlainEntriesBeforeTheFirstStructuredEntry() {
+        let entries = [
+            LogEntry(id: 0, message: "plain before"),
+            structured(1, "30.11.2026 10:00:00.000"),
+            LogEntry(id: 2, message: "plain after")
+        ]
+        let target = try! XCTUnwrap(LogTimeNavigation.target(for: "30.11.2026 09:00", referenceTimestamp: nil))
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: target, in: entries), 1)
+    }
+
+    func testDSTFallBackUsesTheFirstOccurrenceInFileOrder() {
+        let entries = [
+            structured(0, "02.11.2027 01:30:00.000"),
+            structured(1, "02.11.2027 02:30:00.000"),
+            structured(2, "02.11.2027 03:30:00.000")
+        ]
+        let target = try! XCTUnwrap(LogTimeNavigation.target(for: "02:30", referenceTimestamp: "02.11.2027 01:00:00.000"))
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: target, in: entries), 1)
+    }
+}
