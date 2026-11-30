@@ -63,11 +63,14 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.levelToken = levelToken
     }
 
-    /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
+    /// Abbreviates a long logger while preserving its two most specific components.
     public var shortLogger: String {
         let parts = logger.split(separator: ".")
-        guard parts.count > 2 else { return logger }
-        return parts.dropLast().map { String($0.prefix(1)) }.joined(separator: ".") + "." + parts.last!
+        switch parts.count {
+        case 0...2: return logger
+        case 3: return "\(parts[0].prefix(1)).\(parts[1].prefix(1)).\(parts[2])"
+        default: return "…" + parts.suffix(2).joined(separator: ".")
+        }
     }
 
     /// The logged clock time without the date or time-zone suffix.

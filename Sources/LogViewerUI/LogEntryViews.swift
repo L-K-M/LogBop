@@ -34,7 +34,8 @@ public struct LogLevelFilter: View {
         let symbol = level == .unknown ? "?" : String(level.label.prefix(1))
         let identifier = level == .unknown ? "unknown" : level.label.lowercased()
         let action = "\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries"
-        let help = countScope.map { "\(action). \($0)" } ?? action
+        let exactCount = "\(count.formatted()) \(count == 1 ? "entry" : "entries")."
+        let help = [exactCount, action, countScope].compactMap { $0 }.joined(separator: " ")
         return Button {
             if active { levels.remove(level) } else { levels.insert(level) }
         } label: {
@@ -62,59 +63,44 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
     var expanded: Bool
     var toggle: () -> Void
     var loggerWidth: CGFloat
+    var showMetadata: Bool
+    var metrics: Metrics
 
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
-        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230, toggle: toggle)
+        self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230,
+                  showMetadata: entry.isStructured, metrics: Metrics(), toggle: toggle)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, toggle: @escaping () -> Void) {
+         loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
+        self.showMetadata = showMetadata
+        self.metrics = metrics
         self.toggle = toggle
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if entry.isStructured {
-                    // Fixed columns keep level, logger and message aligned from row to row.
-                    Text(entry.timeOfDay)
-                        .font(.body.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .frame(width: Self.timeColumnWidth, alignment: .leading)
-                    severity
-                        .frame(width: 47, alignment: .leading)
-                    // Truncate at the head: the class name is the useful end of a logger.
-                    Text(entry.shortLogger)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .frame(width: loggerWidth, alignment: .leading)
-                        .help(entry.logger + " · [" + entry.thread + "]")
+                if showMetadata {
+                    timeColumn
+                    levelColumn
+                    loggerColumn
                 } else if entry.level != .unknown {
-                    if differentiateWithoutColor {
-                        severity
-                    } else {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(entry.level.color)
-                            .frame(width: 3, height: 12)
-                            .accessibilityLabel(entry.level.diagnosticAccessibilityName)
-                    }
+                    severity
                 }
                 Text(highlighted(entry.message))
-                    .font(.system(.callout, design: .monospaced))
+                    .font(metrics.font)
                     .lineLimit(wrap ? nil : 1)
                     .textSelection(.enabled)
                     .layoutPriority(1)
@@ -136,7 +122,7 @@ public struct LogRow: View {
                 let preview = entry.details.prefix(120)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(highlighted(preview.joined(separator: "\n")))
-                        .font(.system(.caption, design: .monospaced))
+                        .font(metrics.detailFont)
                         .textSelection(.enabled)
                     if preview.count < entry.details.count {
                         Text("Showing \(preview.count) of \(entry.details.count) retained lines. Select the entry to see all retained lines.")
@@ -154,9 +140,38 @@ public struct LogRow: View {
         .padding(.vertical, 1)
     }
 
+    private var timeColumn: some View {
+        Text(entry.isStructured ? entry.timeOfDay : "")
+            .font(metrics.font)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(width: metrics.timeWidth, alignment: .leading)
+            .accessibilityHidden(!entry.isStructured)
+    }
+
+    @ViewBuilder private var levelColumn: some View {
+        if entry.isStructured || entry.level != .unknown {
+            severity.frame(width: metrics.levelWidth, alignment: .leading)
+        } else {
+            Color.clear.frame(width: metrics.levelWidth, height: 0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var loggerColumn: some View {
+        Text(entry.isStructured ? entry.shortLogger : "")
+            .font(metrics.font)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.head)
+            .frame(width: loggerWidth, alignment: .leading)
+            .help(entry.isStructured ? entry.logger + " · [" + entry.thread + "]" : "")
+            .accessibilityHidden(!entry.isStructured)
+    }
+
     private var severity: some View {
         Text(entry.level.label)
-            .font(.system(.caption2, design: .monospaced).weight(.bold))
+            .font(metrics.levelFont)
             .lineLimit(1)
             .foregroundStyle(.primary)
             .padding(.horizontal, 4)
@@ -165,11 +180,28 @@ public struct LogRow: View {
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
-    /// Width of "00:00:00.000" in the row's monospaced-digit body font, measured once.
-    static let timeColumnWidth: CGFloat = {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
-        return ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: font]).width) + 2
-    }()
+    /// Use the same font metrics for drawing and reserving fixed columns.
+    struct Metrics {
+        let font: Font
+        let levelFont: Font
+        let detailFont: Font
+        let timeWidth: CGFloat
+        let levelWidth: CGFloat
+
+        init(textScale: CGFloat = 1) {
+            let scale = textScale.isFinite ? min(2, max(0.7, textScale)) : 1
+            let size = NSFont.preferredFont(forTextStyle: .callout).pointSize * scale
+            let levelSize = NSFont.preferredFont(forTextStyle: .caption2).pointSize * scale
+            let detailSize = NSFont.preferredFont(forTextStyle: .caption1).pointSize * scale
+            font = .system(size: size, design: .monospaced)
+            levelFont = .system(size: levelSize, weight: .bold, design: .monospaced)
+            detailFont = .system(size: detailSize, design: .monospaced)
+            let timeFont = NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+            let badgeFont = NSFont.monospacedSystemFont(ofSize: levelSize, weight: .bold)
+            timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 2
+            levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
+        }
+    }
 
     private func highlighted(_ text: String) -> AttributedString {
         var attributed = AttributedString(text)

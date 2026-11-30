@@ -9,6 +9,7 @@ public struct LogEntryList<TailMarker: View>: View {
     let highlight: NSRegularExpression?
     let follow: Bool
     let wrap: Bool
+    let textScale: CGFloat
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
     let jumpRequest: Int
@@ -26,7 +27,7 @@ public struct LogEntryList<TailMarker: View>: View {
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
-                jumpRequest: Int = 0, focusRequest: Int = 0,
+                textScale: CGFloat = 1, jumpRequest: Int = 0, focusRequest: Int = 0,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onKeyboardCopy: ((LogEntry) -> Void)? = nil,
                 onCopyContext: ((LogEntry) -> Void)? = nil, onCopyJSON: ((LogEntry) -> Void)? = nil,
@@ -38,6 +39,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.highlight = highlight
         self.follow = follow
         self.wrap = wrap
+        self.textScale = textScale
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
         self.jumpRequest = jumpRequest
@@ -80,11 +82,13 @@ public struct LogEntryList<TailMarker: View>: View {
 
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
+        let metrics = LogRow.Metrics(textScale: textScale)
+        let showMetadata = entries.contains(where: \.isStructured)
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
             let rows = List(entries, selection: $selection) { entry in
                 LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                           loggerWidth: loggerWidth,
+                           loggerWidth: loggerWidth, showMetadata: showMetadata, metrics: metrics,
                            toggle: { toggleExpanded(entry.id) }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
@@ -137,11 +141,14 @@ private struct LogListRow<Menu: View>: View {
     let wrap: Bool
     let expanded: Bool
     let loggerWidth: CGFloat
+    let showMetadata: Bool
+    let metrics: LogRow.Metrics
     let toggle: () -> Void
     let menu: () -> Menu
 
     var body: some View {
-        LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth, toggle: toggle)
+        LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth,
+               showMetadata: showMetadata, metrics: metrics, toggle: toggle)
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 if entry.hasStackTrace { toggle() }
             })
