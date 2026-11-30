@@ -77,6 +77,31 @@ final class FileLogSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testSplitAEMHeaderCommitsAsStructuredOnlyAfterNewline() async throws {
+        let prefix = "09.10.2026 14"
+        let suffix = ":23:45.123 *INFO* [worker] com.example.Logger partial message"
+        try await withSession(initial: prefix) { url, session in
+            try await waitFor { session.preview == prefix }
+            let capture = session.captureID
+            try append(suffix, to: url)
+            try await waitFor { session.preview == prefix + suffix }
+            XCTAssertTrue(session.entries.isEmpty)
+            XCTAssertTrue(session.counts.isEmpty)
+            XCTAssertEqual(session.revision, 0)
+
+            try append("\n", to: url)
+            try await waitFor { session.revision > 0 }
+            XCTAssertEqual(session.entries.map(\.message), ["partial message"])
+            let entry = try XCTUnwrap(session.entries.first)
+            XCTAssertTrue(entry.isStructured)
+            XCTAssertEqual(entry.headerLine, prefix + suffix)
+            XCTAssertEqual(session.counts, [.info: 1])
+            XCTAssertNil(session.preview)
+            XCTAssertEqual(session.captureID, capture)
+        }
+    }
+
+    @MainActor
     func testFragmentCanBecomeADetailWithoutChangingEntryIdentity() async throws {
         try await withSession(initial: "ERROR: failed\n    at App") { url, session in
             try await waitFor { session.revision == 1 && session.preview == "    at App" }
@@ -103,6 +128,22 @@ final class FileLogSessionTests: XCTestCase {
             try Data("new file\n".utf8).write(to: url)
             try await waitFor { session.entries.count == 3 }
             XCTAssertEqual(session.entries.map(\.message), ["first", "unfinished", "new file"])
+            XCTAssertEqual(session.captureID, capture)
+            XCTAssertNil(session.preview)
+        }
+    }
+
+    @MainActor
+    func testRotationDrainsLateLineAndCommitsThePreviousFragmentOnce() async throws {
+        try await withSession(initial: "first\n") { url, session in
+            try await waitFor { session.revision == 1 }
+            let capture = session.captureID
+            let rotated = url.appendingPathExtension("1")
+            try FileManager.default.moveItem(at: url, to: rotated)
+            try append("late\nunfinished", to: rotated)
+            try Data("new file\n".utf8).write(to: url)
+            try await waitFor { session.entries.last?.message == "new file" }
+            XCTAssertEqual(session.entries.map(\.message), ["first", "late", "unfinished", "new file"])
             XCTAssertEqual(session.captureID, capture)
             XCTAssertNil(session.preview)
         }

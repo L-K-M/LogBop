@@ -31,6 +31,10 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["2026-10-09 14:23:46,123 INFO dated", "14:23:46,123 WARN time only"]), [.info, .warn])
     }
 
+    func testISOUTCTimestampAcceptsABracketedMixedCaseLevel() {
+        XCTAssertEqual(levels(["2026-10-09T14:23:46.004Z [WaRn] mixed-case warning"]), [.warn])
+    }
+
     func testOnlyALeadingExceptionClassIsAnError() {
         XCTAssertEqual(levels(["java.io.IOException: timeout", "Exception in thread main", "Throwable failed"]), [.error, .error, .error])
         XCTAssertEqual(levels(["No exception was thrown", "The call completed without an Exception", "an Error occurred"]), [.unknown, .unknown, .unknown])

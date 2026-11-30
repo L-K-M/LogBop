@@ -32,4 +32,18 @@ final class LogRowRenderingTests: XCTestCase {
         larger.textScale = 1.5
         XCTAssertNotEqual(collapsed, larger)
     }
+
+    func testFollowConfigurationChangesWhenTheSameWrappedTailRowGrows() {
+        let capture = UUID()
+        func configuration(message: String) -> LogListFollowBridge.Configuration {
+            LogListFollowBridge.Configuration(diagnostics: nil, enabled: true, count: 1, tailID: 0,
+                                              tailLayout: .init(wrap: true, expanded: false, detailsCount: 0,
+                                                                message: message),
+                                              captureID: capture)
+        }
+
+        let grown = configuration(message: "tail message has grown")
+        XCTAssertNotEqual(configuration(message: "tail message"), grown)
+        XCTAssertTrue(grown.needsFollow)
+    }
 }
