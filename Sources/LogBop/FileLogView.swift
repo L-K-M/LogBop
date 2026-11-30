@@ -69,7 +69,8 @@ struct FileLogView: View {
     private var entryList: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                      follow: viewState.follow && rowsAreCurrent, wrap: viewState.wrap,
-                     selectedEntry: selectedEntry, jumpRequest: viewState.jumpRequest, focusRequest: focusRequest,
+                     selectedEntry: selectedEntry, textScale: viewState.textScale, showsRowSeparators: false,
+                     jumpRequest: viewState.jumpRequest, focusRequest: focusRequest,
                      selection: $selection,
                      expanded: $expanded, onCopy: copyEntry, onKeyboardCopy: copyEntry,
                      onCopyContext: rowsAreCurrent ? copyContext : nil,

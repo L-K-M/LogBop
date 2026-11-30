@@ -134,10 +134,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.viewState.jumpToLatest()
     }
 
+    @objc private func increaseTextSize(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.increaseTextSize()
+    }
+
+    @objc private func decreaseTextSize(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.decreaseTextSize()
+    }
+
+    @objc private func resetTextSize(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.resetTextSize()
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let window = NSApp.keyWindow as? LogWindow
         switch menuItem.action {
-        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)):
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)),
+             #selector(increaseTextSize(_:)), #selector(decreaseTextSize(_:)), #selector(resetTextSize(_:)):
             return window != nil
         case #selector(toggleFollow(_:)):
             menuItem.state = window?.viewState.follow == true ? .on : .off
@@ -291,6 +304,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         view.addItem(.separator())
         let arrow = UnicodeScalar(NSDownArrowFunctionKey).map(String.init) ?? ""
         view.addItem(withTitle: "Jump to Latest", action: #selector(jumpToLatest(_:)), keyEquivalent: arrow).target = self
+        view.addItem(.separator())
+        view.addItem(withTitle: "Increase Text Size", action: #selector(increaseTextSize(_:)), keyEquivalent: "+").target = self
+        view.addItem(withTitle: "Decrease Text Size", action: #selector(decreaseTextSize(_:)), keyEquivalent: "-").target = self
+        view.addItem(withTitle: "Actual Text Size", action: #selector(resetTextSize(_:)), keyEquivalent: "0").target = self
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

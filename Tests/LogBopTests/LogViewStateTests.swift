@@ -12,6 +12,26 @@ final class LogViewStateTests: XCTestCase {
         XCTAssertEqual(state.jumpRequest, 2)
     }
 
+    func testTextSizeIsBoundedAndScopedToTheWindow() {
+        let active = LogViewState()
+        let inactive = LogViewState()
+
+        active.increaseTextSize()
+        XCTAssertEqual(active.textScale, 1.15, accuracy: 0.001)
+        XCTAssertEqual(inactive.textScale, 1)
+        active.decreaseTextSize()
+        XCTAssertEqual(active.textScale, 1, accuracy: 0.001)
+
+        for _ in 0..<20 { active.increaseTextSize() }
+        XCTAssertEqual(active.textScale, 2)
+        for _ in 0..<20 { active.decreaseTextSize() }
+        XCTAssertEqual(active.textScale, 0.7, accuracy: 0.001)
+
+        active.resetTextSize()
+        XCTAssertEqual(active.textScale, 1)
+        XCTAssertEqual(inactive.textScale, 1)
+    }
+
     func testPausedArrivalCountStartsFromTheCurrentTail() {
         let state = LogViewState()
         state.setFollow(false, tailID: 100)
