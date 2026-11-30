@@ -35,4 +35,15 @@ final class LogBufferTests: XCTestCase {
         XCTAssertEqual(buffer.counts[.warn], 1)
         XCTAssertEqual(buffer.counts.values.reduce(0, +), buffer.accumulator.entries.count)
     }
+
+    func testRemoveAllResetsHistoryAndCountsBeforeSubsequentAppends() {
+        var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic))
+        buffer.append(["ERROR: one", "INFO: two"])
+        XCTAssertEqual(buffer.counts, [.error: 1, .info: 1])
+        buffer.removeAll()
+        XCTAssertTrue(buffer.accumulator.entries.isEmpty)
+        XCTAssertTrue(buffer.counts.isEmpty)
+        buffer.append(["WARN: three"])
+        XCTAssertEqual(buffer.counts, [.warn: 1])
+    }
 }

@@ -34,4 +34,12 @@ public struct LogBuffer: Sendable {
     }
 
     public mutating func flush() -> LogEntry? { accumulator.flush() }
+
+    /// Clears the retained entries and per-level counts together.
+    public mutating func removeAll() {
+        accumulator.removeAll()
+        levels.removeAll(keepingCapacity: true)
+        levelHead = 0
+        counts.removeAll(keepingCapacity: true)
+    }
 }
