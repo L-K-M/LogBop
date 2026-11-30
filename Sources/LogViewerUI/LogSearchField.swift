@@ -23,7 +23,8 @@ public struct LogSearchField: NSViewRepresentable {
         field.isEnabled = isEnabled
         field.placeholderString = prompt
         field.sendsSearchStringImmediately = false
-        field.sendsWholeSearchString = false
+        // The delegate filters live. Only submitted searches go to recents.
+        field.sendsWholeSearchString = true
         field.delegate = context.coordinator
         field.target = context.coordinator
         field.action = #selector(Coordinator.searched(_:))
@@ -88,6 +89,19 @@ public struct LogSearchField: NSViewRepresentable {
 
         @objc func searched(_ sender: NSSearchField) {
             if parent.text != sender.stringValue { parent.text = sender.stringValue }
+        }
+
+        @objc(control:textView:doCommandBySelector:)
+        public func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+            if textView.string.isEmpty && parent.text.isEmpty {
+                control.window?.makeFirstResponder(nil)
+            } else {
+                textView.string = ""
+                control.stringValue = ""
+                parent.text = ""
+            }
+            return true
         }
 
         public func controlTextDidChange(_ notification: Notification) {
