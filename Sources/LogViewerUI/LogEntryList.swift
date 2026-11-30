@@ -17,6 +17,7 @@ public struct LogEntryList<TailMarker: View>: View {
     let onUserScrolledAway: (() -> Void)?
     @Binding var selection: LogEntry.ID?
     @Binding var expanded: Set<LogEntry.ID>
+    @State private var expandedTailMessageID: LogEntry.ID?
     let onCopy: (LogEntry) -> Void
     let onKeyboardCopy: ((LogEntry) -> Void)?
     let onCopyContext: ((LogEntry) -> Void)?
@@ -89,7 +90,10 @@ public struct LogEntryList<TailMarker: View>: View {
             let rows = List(entries, selection: $selection) { entry in
                 LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
                            loggerWidth: loggerWidth, showMetadata: showMetadata, metrics: metrics,
-                           toggle: { toggleExpanded(entry.id) }, menu: { contextMenu(for: entry) })
+                           toggle: { toggleExpanded(entry.id) },
+                           onMessageExpansionChange: { isExpanded in
+                               if entry.id == tail?.id { expandedTailMessageID = isExpanded ? entry.id : nil }
+                           }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
@@ -110,7 +114,9 @@ public struct LogEntryList<TailMarker: View>: View {
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
                                     tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0,
-                                                      message: wrap ? tail?.message : nil),
+                                                      message: wrap ? tail?.message : nil,
+                                                      messageExpanded: wrap && tail.map { $0.id == expandedTailMessageID } == true,
+                                                      textScale: textScale),
                                     captureID: captureID, jumpRequest: jumpRequest, onUserScrolledAway: onUserScrolledAway) {
                     if let tail { proxy.scrollTo(tail.id, anchor: .bottom) }
                 }
@@ -144,11 +150,13 @@ private struct LogListRow<Menu: View>: View {
     let showMetadata: Bool
     let metrics: LogRow.Metrics
     let toggle: () -> Void
+    let onMessageExpansionChange: (Bool) -> Void
     let menu: () -> Menu
 
     var body: some View {
         LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth,
-               showMetadata: showMetadata, metrics: metrics, toggle: toggle)
+               showMetadata: showMetadata, metrics: metrics, toggle: toggle,
+               onMessageExpansionChange: onMessageExpansionChange)
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 if entry.hasStackTrace { toggle() }
             })

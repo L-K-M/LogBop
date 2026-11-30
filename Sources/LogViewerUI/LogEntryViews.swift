@@ -69,6 +69,7 @@ public struct LogRow: View {
     var wrap: Bool
     var expanded: Bool
     var toggle: () -> Void
+    var onMessageExpansionChange: (Bool) -> Void
     var loggerWidth: CGFloat
     var showMetadata: Bool
     var metrics: Metrics
@@ -79,7 +80,8 @@ public struct LogRow: View {
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void) {
+         loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void,
+         onMessageExpansionChange: @escaping (Bool) -> Void = { _ in }) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
@@ -88,6 +90,7 @@ public struct LogRow: View {
         self.showMetadata = showMetadata
         self.metrics = metrics
         self.toggle = toggle
+        self.onMessageExpansionChange = onMessageExpansionChange
     }
 
     public var body: some View {
@@ -100,10 +103,8 @@ public struct LogRow: View {
                 } else if entry.level != .unknown {
                     severity
                 }
-                LogText.text(entry.message, highlight: highlight, scheme: colorScheme)
+                message
                     .font(metrics.font)
-                    .lineLimit(wrap ? nil : 1)
-                    .textSelection(.enabled)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
                 if !entry.details.isEmpty {
@@ -139,6 +140,11 @@ public struct LogRow: View {
             }
         }
         .padding(.vertical, 1)
+    }
+
+    private var message: some View {
+        let text = LogText.text(entry.message, highlight: highlight, scheme: colorScheme)
+        return LogWrappedMessage(text: text, wrap: wrap, onExpansionChange: onMessageExpansionChange)
     }
 
     private var timeColumn: some View {

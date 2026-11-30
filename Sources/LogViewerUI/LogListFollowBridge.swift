@@ -63,6 +63,8 @@ struct LogListFollowBridge: NSViewRepresentable {
         var expanded: Bool
         var detailsCount: Int
         var message: String? = nil
+        var messageExpanded = false
+        var textScale: CGFloat = 1
     }
 
     struct Configuration: Equatable {
