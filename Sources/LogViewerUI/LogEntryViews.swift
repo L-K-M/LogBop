@@ -181,7 +181,10 @@ public struct LogRow: View {
     }
 
     private var loggerColumn: some View {
-        Text(entry.isStructured ? entry.shortLogger : "")
+        // Shorten packages to the column's capacity so that head truncation
+        // only reaches a class name that is longer than the column itself.
+        let capacity = metrics.characterCapacity(for: loggerWidth)
+        return Text(entry.isStructured ? entry.abbreviatedLogger(maxLength: capacity) : "")
             .font(metrics.font)
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -209,6 +212,8 @@ public struct LogRow: View {
         let detailFont: Font
         let timeWidth: CGFloat
         let levelWidth: CGFloat
+        /// The width of every character in `font`, which is monospaced.
+        private let advance: CGFloat
 
         init(textScale: CGFloat = 1) {
             let scale = textScale.isFinite ? min(2, max(0.7, textScale)) : 1
@@ -222,6 +227,13 @@ public struct LogRow: View {
             let badgeFont = NSFont.monospacedSystemFont(ofSize: levelSize, weight: .bold)
             timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 2
             levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
+            advance = ("0" as NSString).size(withAttributes: [.font: timeFont]).width
+        }
+
+        /// How many characters drawn in `font` fit in `width` without truncation.
+        func characterCapacity(for width: CGFloat) -> Int {
+            guard width.isFinite, width > 0 else { return 0 }
+            return Int(width / advance)
         }
     }
 }
