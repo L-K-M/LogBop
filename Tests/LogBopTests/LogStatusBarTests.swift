@@ -4,10 +4,10 @@ import XCTest
 @testable import LogBop
 
 final class LogStatusBarTests: XCTestCase {
-    func testRateRoundsToWholeEntriesAndPluralizes() {
-        XCTAssertEqual(LogStatusBar.rateText(0.6), "1 entry/s")
-        XCTAssertEqual(LogStatusBar.rateText(1.4), "1 entry/s")
-        XCTAssertEqual(LogStatusBar.rateText(1.6), "2 entries/s")
+    func testRateShowsOneDecimalBelowTenAndPluralizes() {
+        XCTAssertEqual(LogStatusBar.rateText(0.6), "0.6 entry/s")
+        XCTAssertEqual(LogStatusBar.rateText(1.4), "1.4 entry/s")
+        XCTAssertEqual(LogStatusBar.rateText(1.6), "1.6 entries/s")
         XCTAssertEqual(LogStatusBar.rateText(12), "12 entries/s")
     }
 

@@ -12,6 +12,19 @@ struct LogStatusBar: View {
     let omitsOlderEntries: Bool
     let fileSize: UInt64?
     let entriesPerSecond: Double
+    /// The publication counter that makes the meter answer live input.
+    let pulse: Int
+
+    init(status: FileLogSession.Status, visibleCount: Int?, totalCount: Int, omitsOlderEntries: Bool,
+         fileSize: UInt64?, entriesPerSecond: Double, pulse: Int = 0) {
+        self.status = status
+        self.visibleCount = visibleCount
+        self.totalCount = totalCount
+        self.omitsOlderEntries = omitsOlderEntries
+        self.fileSize = fileSize
+        self.entriesPerSecond = entriesPerSecond
+        self.pulse = pulse
+    }
 
     private static let height: CGFloat = 24
     /// A neutral Memphis gray for a file that doesn't exist yet. Ink text on it reaches 9.7:1.
@@ -32,7 +45,7 @@ struct LogStatusBar: View {
                     .help("File size")
             }
             if entriesPerSecond > 0.5 {
-                BopMeter(rate: entriesPerSecond)
+                BopMeter(rate: entriesPerSecond, pulse: pulse)
                 Text(Self.rateText(entriesPerSecond))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
@@ -70,9 +83,12 @@ struct LogStatusBar: View {
             .background(color, in: RoundedRectangle(cornerRadius: 4))
     }
 
-    /// The live rate in whole entries: "1 entry/s", "12 entries/s".
+    /// The live rate: one decimal below ten entries/s, whole above.
     static func rateText(_ rate: Double) -> String {
         let rounded = rate.rounded()
-        return "\(rounded.formatted()) \(rounded == 1 ? "entry" : "entries")/s"
+        let value = rate < 10
+            ? rate.formatted(.number.precision(.fractionLength(1)))
+            : rounded.formatted()
+        return "\(value) \(rounded == 1 ? "entry" : "entries")/s"
     }
 }

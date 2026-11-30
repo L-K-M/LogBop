@@ -41,7 +41,8 @@ struct FileLogView: View {
             Divider()
             LogStatusBar(status: session.status, visibleCount: filter.isFiltering ? nil : filter.entries.count,
                          totalCount: session.entries.count, omitsOlderEntries: session.trimmed,
-                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond)
+                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond,
+                         pulse: session.revision)
         }
         .environment(\.logViewerTheme, .memphis)
         .task { await session.read() }
