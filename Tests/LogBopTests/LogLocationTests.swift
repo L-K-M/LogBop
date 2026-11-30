@@ -59,7 +59,11 @@ final class LogLocationTests: XCTestCase {
             let reports = try directory("Library/Logs/DiagnosticReports", in: home)
             let systemReports = try directory("Library/Logs/DiagnosticReports", in: system)
             _ = try directory("Library/Logs/CoreSimulator", in: home)
-            let redis = try file("Library/Logs/Homebrew/redis.log", in: home)
+            _ = try file("opt/homebrew/bin/brew", in: system)
+            let redis = try file("opt/homebrew/var/log/redis.log", in: system)
+            let postgres16 = try file("opt/homebrew/var/log/postgresql@16.log", in: system)
+            let postgres17 = try file("opt/homebrew/var/log/postgresql@17.log", in: system)
+            let serviceLogs = try directory("opt/homebrew/var/log", in: system)
             _ = try directory(".colima/_lima", in: home)
 
             let locations = LogLocation.available(home: home, systemRoot: system)
@@ -69,9 +73,23 @@ final class LogLocationTests: XCTestCase {
             XCTAssertEqual(locations.first { $0.title == "Simulator Logs" }?.detail, "~/Library/Logs/CoreSimulator")
             XCTAssertEqual(locations.first { $0.title == "Redis" }?.destination, .file(redis))
             XCTAssertEqual(locations.first { $0.title == "Redis" }?.group, .apps)
-            XCTAssertNil(locations.first { $0.title == "PostgreSQL" })
+            XCTAssertEqual(locations.first { $0.title == "PostgreSQL" }?.destination, .file(postgres17))
+            XCTAssertNotEqual(locations.first { $0.title == "PostgreSQL" }?.destination, .file(postgres16))
+            XCTAssertEqual(locations.first { $0.title == "Homebrew Services" }?.destination, .folder(serviceLogs))
             XCTAssertEqual(locations.first { $0.title == "Colima" }?.destination, .folder(home.appendingPathComponent(".colima/_lima", isDirectory: true)))
             XCTAssertNil(locations.first { $0.title == "JetBrains IDEs" })
+        }
+    }
+
+    func testHomebrewBuildLogsAndUnmarkedUsrLocalAreNotServiceLogs() throws {
+        try withRoots { home, system in
+            _ = try file("Library/Logs/Homebrew/redis.log", in: home)
+            _ = try file("usr/local/var/log/redis.log", in: system)
+
+            let locations = LogLocation.available(home: home, systemRoot: system)
+
+            XCTAssertNil(locations.first { $0.title == "Redis" })
+            XCTAssertNil(locations.first { $0.title == "Homebrew Services" })
         }
     }
 
