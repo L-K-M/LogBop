@@ -63,6 +63,19 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(indented.entries.first?.details, ["    MyException: indented"])
     }
 
+    func testConsecutiveStandaloneExceptionsKeepTheirOwnFramesAcrossBatches() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["first plain line", "java.io.FirstException: first"])
+        capture.append(lines: ["    at App.first(App.java:1)", "java.io.SecondException: second"])
+        capture.append(lines: ["    at App.second(App.java:2)"])
+        XCTAssertEqual(capture.entries.map(\.message), [
+            "first plain line", "java.io.FirstException: first", "java.io.SecondException: second",
+        ])
+        XCTAssertEqual(capture.entries.map(\.details), [
+            [], ["    at App.first(App.java:1)"], ["    at App.second(App.java:2)"],
+        ])
+    }
+
     func testAEMPlainLinesStillDetectLevels() {
         var capture = LogAccumulator(format: .aem)
         capture.append(lines: ["ERROR: boom", "WARN: hi", "java.io.IOException: timeout"])

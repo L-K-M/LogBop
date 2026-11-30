@@ -271,6 +271,7 @@ public struct LogAccumulator: Sendable {
     /// Number of entries dropped from the front to respect `maximumEntries`.
     public private(set) var droppedCount = 0
     private var lastFinalizedID = -1
+    private var lastEntryHasExplicitHeader = false
     private let maximumDetailLines = 400
     private let format: Format
     private let maximumTextBytes: Int?
@@ -293,9 +294,10 @@ public struct LogAccumulator: Sendable {
                              logger: header.logger, message: header.message, isStructured: true,
                              originalHeader: (format == .automatic || header.level == .unknown) ? line : nil,
                              levelToken: header.levelToken))
+                lastEntryHasExplicitHeader = true
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? (entries[last].isStructured || line.isEmpty)
-                                     : (Self.isContinuation(line) || line.isEmpty) {
+                                     : (line.isEmpty || Self.isContinuation(line, afterExplicitHeader: lastEntryHasExplicitHeader)) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -304,8 +306,10 @@ public struct LogAccumulator: Sendable {
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
-                let entry = LogEntry(id: nextID, level: Self.guessLevel(line), message: line)
-                add(entry)
+                let prefixedLevel = Self.prefixedLevel(line)
+                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(line)
+                add(LogEntry(id: nextID, level: level, message: line))
+                lastEntryHasExplicitHeader = prefixedLevel != .unknown
             }
         }
         trim()
@@ -322,6 +326,7 @@ public struct LogAccumulator: Sendable {
     public mutating func removeAll() {
         droppedCount += entries.count
         entries.removeAll()
+        lastEntryHasExplicitHeader = false
         retainedTextBytes = 0
     }
 
@@ -353,9 +358,7 @@ public struct LogAccumulator: Sendable {
         }
     }
 
-    static func guessLevel(_ line: String) -> LogLevel {
-        let prefixed = prefixedLevel(line)
-        if prefixed != .unknown { return prefixed }
+    private static func guessExceptionLevel(_ line: String) -> LogLevel {
         guard let match = exceptionPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
         let simpleName = line[range].split(separator: ".").last ?? ""
@@ -380,17 +383,16 @@ public struct LogAccumulator: Sendable {
         return LogLevel(token: line[range])
     }
 
-    private static func isContinuation(_ line: String) -> Bool {
+    private static func isContinuation(_ line: String, afterExplicitHeader: Bool) -> Bool {
         let text = LogEntry.traceText(line)
         let indented = text.startIndex != line.startIndex
         let clause = text.split(separator: ":", maxSplits: 1).first
         let isExceptionClause = clause?.hasSuffix("Exception") == true
         return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
             || LogEntry.isTraceFrame(line) || (indented && text.hasPrefix("... "))
-            // An unindented exception clause belongs to the previous entry only
-            // when it is a fully qualified class name; `MyException: boom` is a
-            // standalone entry, not a continuation.
-            || (isExceptionClause && (indented || clause?.contains(".") == true))
+            // Indented exceptions can extend a plain entry. A qualified,
+            // unindented exception only continues an explicit log header.
+            || (isExceptionClause && (indented || (afterExplicitHeader && clause?.contains(".") == true)))
     }
 }
 
