@@ -451,15 +451,17 @@ public struct LogAccumulator: Sendable {
         guard let match = levelPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
         let token = line[range]
-        // A bare English-word alias must be capitalized or strongly delimited,
-        // so prose such as "Critical section entered" and "Info.plist" keeps
-        // no level. Canonical tokens keep any case and any following character.
+        // A bare token (no timestamp or bracket) must end at a real delimiter,
+        // and an English-word alias must be capitalized or strongly delimited.
+        // This keeps prose such as "Critical section entered" and "Info.plist"
+        // from taking a level while canonical tokens keep any case.
         if range.lowerBound == line.startIndex {
             let next = range.upperBound
+            let delimiter = next == line.endIndex || Self.levelDelimiters.contains(line[next])
             let alias = Self.englishWordAliases.contains(token.uppercased())
             let capitalized = token.allSatisfy { !$0.isLetter || $0.isUppercase }
             let strongDelimiter = next < line.endIndex && Self.strongLevelDelimiters.contains(line[next])
-            guard !alias || capitalized || strongDelimiter else { return .unknown }
+            guard delimiter, !alias || capitalized || strongDelimiter else { return .unknown }
         }
         return LogLevel(token: token)
     }
@@ -469,6 +471,10 @@ public struct LogAccumulator: Sendable {
     private static let englishWordAliases: Set<String> = [
         "SEVERE", "NOTICE", "CRIT", "CRITICAL", "ALERT", "EMERG",
         "FINE", "FINER", "FINEST", "CONFIG", "VERBOSE",
+    ]
+
+    private static let levelDelimiters: Set<Character> = [
+        " ", "\t", "\n", "\r", "\u{0C}", ":", "]", "|", ")",
     ]
 
     private static let strongLevelDelimiters: Set<Character> = [":", "]", "|"]
