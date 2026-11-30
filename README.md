@@ -22,7 +22,7 @@ The startup screen offers readable log locations under **macOS** and **Apps**. F
 
 Shortcuts include crash reports, Simulator logs, Chrome and Chromium, VS Code, Docker Desktop, Zoom, JetBrains IDEs, Colima, and Homebrew services where available. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
 
-Use **⌘F** to search the full header and continuation lines, with optional regex and case-sensitive matching. Use **⌘G** or **⇧⌘G** to move among matches. Filter by level or logger, inspect a row, or copy or save visible rows from the action menu. Double-click a row with continuation details to expand or collapse them. Scroll up to pause follow, then choose **View → Jump to Latest** or press **⌘↓** to resume. The View menu also controls wrapping and text size.
+Use **⌘F** to search the full header and continuation lines, with optional regex and case-sensitive matching. Use **⌘G** or **⇧⌘G** to move among matches. Filter by level or logger, inspect a row, or copy or save visible rows from the action menu. Double-click a row with continuation details to expand or collapse them. Scroll up or select an older row to pause follow, then choose **View → Jump to Latest** or press **⌘↓** to resume. The View menu also controls wrapping and text size.
 
 The **?** level toggle controls entries with no recognized level. The level buttons and the footer count across the full retained history.
 

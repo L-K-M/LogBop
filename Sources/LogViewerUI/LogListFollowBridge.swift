@@ -100,6 +100,9 @@ struct LogListFollowBridge: NSViewRepresentable {
         private var pending: Task<Void, Never>?
         private var completed = false
         private var viewportSize: NSSize?
+        private var selectionReveal: Task<Void, Never>?
+        /// The viewport height before the shrinks a pending reveal covers.
+        private var heightBeforeShrink: CGFloat?
         private var isStopped = false
         private let retryLimit = 3
         /// CI metadata only; never controls scheduling or completion.
@@ -129,6 +132,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             table = nil
             observeScrollView(nil)
             cancelPending(reason: .attachmentChanged)
+            cancelSelectionReveal()
             completed = false
             observeWindow(marker.window)
             Self.recordDiagnostic(.bridgeAttached, configuration: configuration)
@@ -138,6 +142,13 @@ struct LogListFollowBridge: NSViewRepresentable {
         func layoutSettled(_ marker: MarkerView) {
             guard self.marker === marker else { return }
             if viewportSize != marker.bounds.size {
+                // Only a same-width shrink keeps every row's frame, so the
+                // selected row's frame now says where it was before. A new
+                // width can rewrap rows and move it.
+                if let previous = viewportSize, marker.bounds.width == previous.width,
+                   marker.bounds.height < previous.height {
+                    scheduleSelectionReveal(previousHeight: previous.height)
+                }
                 viewportSize = marker.bounds.size
                 cancelPending(reason: .configurationChanged)
                 completed = false
@@ -148,6 +159,7 @@ struct LogListFollowBridge: NSViewRepresentable {
         func stop() {
             isStopped = true
             cancelPending(reason: .stopped)
+            cancelSelectionReveal()
             NotificationCenter.default.removeObserver(self)
             observedWindow = nil
             observedScrollView = nil
@@ -200,6 +212,42 @@ struct LogListFollowBridge: NSViewRepresentable {
             generation = UUID()
             pending?.cancel()
             pending = nil
+        }
+
+        /// A pane opening below the list, such as a selection inspector,
+        /// shortens it from the bottom. Follow pins the tail again; a paused
+        /// list keeps its top edge, so a row selected near the bottom would
+        /// end up hidden. The yield lets the table take its new height first,
+        /// as for the first follow attempt.
+        private func scheduleSelectionReveal(previousHeight: CGFloat) {
+            // Several shrinks before the reveal runs measure from the tallest.
+            heightBeforeShrink = max(heightBeforeShrink ?? 0, previousHeight)
+            guard selectionReveal == nil else { return }
+            selectionReveal = Task { [weak self] in
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                self?.revealSelection()
+            }
+        }
+
+        private func revealSelection() {
+            let previousHeight = heightBeforeShrink
+            selectionReveal = nil
+            heightBeforeShrink = nil
+            guard !isStopped, let previousHeight, let marker, let configuration,
+                  !configuration.needsFollow, marker.window != nil else { return }
+            let cached = table.flatMap { Self.matches($0, marker: marker, count: configuration.count) ? $0 : nil }
+            guard let candidate = cached
+                    ?? LogListFollowBridge.matchingTable(marker: marker, expectedCount: configuration.count)
+            else { return }
+            table = candidate
+            LogListFollowBridge.revealSelectedRow(candidate, previousHeight: previousHeight)
+        }
+
+        private func cancelSelectionReveal() {
+            selectionReveal?.cancel()
+            selectionReveal = nil
+            heightBeforeShrink = nil
         }
 
         private func scheduleIfNeeded() {
@@ -433,6 +481,26 @@ struct LogListFollowBridge: NSViewRepresentable {
         let pixel = NSRect(x: max(row.minX, min(visible.minX, row.maxX - 1)), y: edge, width: 1, height: 1)
         if !visible.contains(pixel) { _ = table.scrollToVisible(pixel) }
     }
+
+    /// A table that gets shorter keeps its top edge (it is flipped), so rows
+    /// in the strip it lost leave the view. Scroll the selected row back if
+    /// it was fully visible at `previousHeight` and is cut off now; leave a
+    /// selection the user had already scrolled away from alone.
+    static func revealSelectedRow(_ table: NSTableView, previousHeight: CGFloat) {
+        let row = table.selectedRow
+        guard row >= 0 else { return }
+        let frame = table.rect(ofRow: row)
+        let visible = table.visibleRect
+        let slack = rowEdgeTolerance
+        guard !frame.isEmpty, !visible.isEmpty, frame.minY >= visible.minY - slack,
+              frame.maxY <= visible.minY + previousHeight + slack, frame.maxY > visible.maxY + slack else { return }
+        table.scrollRowToVisible(row)
+    }
+
+    /// Rows sized to their content can have fractional heights, so a row
+    /// can end a few hundredths of a point past a viewport whose size AppKit
+    /// rounds. Treat an overshoot below half a point as on screen.
+    private static let rowEdgeTolerance: CGFloat = 0.5
 
     static func isAtBottom(_ table: NSTableView, expectedCount: Int) -> Bool {
         guard expectedCount > 0, table.numberOfRows == expectedCount else { return true }

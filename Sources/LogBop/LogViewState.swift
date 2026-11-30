@@ -22,6 +22,15 @@ final class LogViewState {
         }
     }
 
+    /// Pauses follow when the user selects any row but the newest one on
+    /// display, so the row stays where they picked it while entries arrive.
+    /// The arrivals count starts from `sessionTailID`, the newest retained
+    /// entry, which a filter may hide.
+    func userDidSelect(_ id: Int?, displayedTailID: Int?, sessionTailID: Int?) {
+        guard let id, id != displayedTailID else { return }
+        setFollow(false, tailID: sessionTailID)
+    }
+
     func jumpToLatest() {
         follow = true
         pausedAtTailID = nil

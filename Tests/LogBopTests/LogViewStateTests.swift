@@ -43,4 +43,28 @@ final class LogViewStateTests: XCTestCase {
         XCTAssertTrue(state.follow)
         XCTAssertEqual(state.missedCount(tailID: 2), 0)
     }
+
+    func testSelectingAnOlderRowPausesFollowFromTheSessionTail() {
+        let state = LogViewState()
+        state.userDidSelect(5, displayedTailID: 9, sessionTailID: 12)
+        XCTAssertFalse(state.follow)
+        XCTAssertEqual(state.missedCount(tailID: 14), 2)
+    }
+
+    func testSelectingTheDisplayedTailOrNothingKeepsFollowing() {
+        let state = LogViewState()
+        state.userDidSelect(9, displayedTailID: 9, sessionTailID: 12)
+        XCTAssertTrue(state.follow)
+        state.userDidSelect(nil, displayedTailID: 9, sessionTailID: 12)
+        XCTAssertTrue(state.follow)
+        XCTAssertEqual(state.missedCount(tailID: 14), 0)
+    }
+
+    func testSelectingWhilePausedKeepsTheArrivalBaseline() {
+        let state = LogViewState()
+        state.setFollow(false, tailID: 12)
+        state.userDidSelect(5, displayedTailID: 13, sessionTailID: 13)
+        XCTAssertFalse(state.follow)
+        XCTAssertEqual(state.missedCount(tailID: 14), 2)
+    }
 }
