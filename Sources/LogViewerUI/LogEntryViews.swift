@@ -151,6 +151,10 @@ public struct LogRow: View {
             }
         }
         .padding(.vertical, 1)
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture(count: 2).onEnded {
+            if !entry.details.isEmpty { toggle() }
+        })
     }
 
     private var message: some View {

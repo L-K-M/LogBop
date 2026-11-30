@@ -178,9 +178,6 @@ private struct LogListRow<Menu: View>: View {
         LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth,
                showMetadata: showMetadata, metrics: metrics, toggle: toggle,
                onMessageExpansionChange: onMessageExpansionChange, dateSeparator: dateSeparator())
-            .simultaneousGesture(TapGesture(count: 2).onEnded {
-                if entry.hasStackTrace { toggle() }
-            })
             .contextMenu(menuItems: menu)
     }
 }

@@ -35,7 +35,15 @@ public final class LogFilter {
     @ObservationIgnored private var scanGeneration = UUID()
     @ObservationIgnored private var requestedHighlight: NSRegularExpression?
 
-    public init() {}
+    private let waitForQueryDebounce: @MainActor () async throws -> Void
+
+    public convenience init() {
+        self.init(waitForQueryDebounce: { try await Task.sleep(for: .milliseconds(120)) })
+    }
+
+    init(waitForQueryDebounce: @escaping @MainActor () async throws -> Void) {
+        self.waitForQueryDebounce = waitForQueryDebounce
+    }
 
     /// Whether the currently displayed rows use the given query and capture.
     public func isApplied(_ query: LogQuery, captureID: UUID) -> Bool {
@@ -73,8 +81,8 @@ public final class LogFilter {
         // projection is ready, even if the capture's IDs have changed.
         isFiltering = !isApplied(query, captureID: captureID)
         if queryChanged {
-            debounceTask = Task { [weak self] in
-                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            debounceTask = Task { [weak self, waitForQueryDebounce] in
+                do { try await waitForQueryDebounce() } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 self.debounceTask = nil
                 self.startScan()

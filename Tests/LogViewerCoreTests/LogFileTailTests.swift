@@ -43,6 +43,22 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testPollReportsFileSizeAsTheFileGrowsAndDisappears() throws {
+        try withFile { url in
+            try write("hello\n", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().fileSize, 6)
+
+            try append(Data("world\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().fileSize, 12)
+
+            try FileManager.default.removeItem(at: url)
+            let update = try tail.poll()
+            XCTAssertTrue(update.waitingForFile)
+            XCTAssertNil(update.fileSize)
+        }
+    }
+
     func testHistoryLimitAndAppendAcrossUTF8AndLineBoundaries() throws {
         try withFile { url in
             try write("old\nprevious\r\nlast\n", to: url)
@@ -74,6 +90,30 @@ final class LogFileTailTests: XCTestCase {
             XCTAssertTrue(second.atEnd)
             XCTAssertEqual(second.lines.last, "still typing a longer tail")
             XCTAssertNil(second.fragment)
+        }
+    }
+
+    func testOversizedUnterminatedLineStaysClippedAcrossTheBatchLimit() throws {
+        try withFile { url in
+            let chunkSize = 64 * 1024
+            let clipped = String(repeating: "x", count: chunkSize) + " … [line truncated]"
+            try write(String(repeating: "x", count: 8 * chunkSize + 500), to: url)
+            let tail = LogFileTail(url: url)
+
+            let first = try tail.poll()
+            XCTAssertFalse(first.atEnd)
+            XCTAssertTrue(first.lines.isEmpty)
+            XCTAssertTrue(first.fragment == clipped)
+
+            let second = try tail.poll()
+            XCTAssertTrue(second.atEnd)
+            XCTAssertTrue(second.lines.isEmpty)
+            XCTAssertTrue(second.fragment == clipped)
+
+            try append(Data("\nnext\n".utf8), to: url)
+            let completed = try tail.poll()
+            XCTAssertTrue(completed.lines == [clipped, "next"])
+            XCTAssertNil(completed.fragment)
         }
     }
 

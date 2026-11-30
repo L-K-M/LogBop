@@ -182,7 +182,7 @@ Prototype a compact event rail with severity marks and rotation boundaries. Clic
 
 Try an opt-in collapse of adjacent repeated messages with a visible count and reversible expansion. Define repetition by log level, logger and message, then decide how time gaps and changed stack traces break a run. Verify that copy, export and severity totals still represent the underlying entries.
 
-For structured timestamps, prototype subtle nondestructive time-gap markers when adjacent entries are separated by a configurable gap. This gives a stream shape without a full minimap, but requires explicit time-zone semantics. Stack traces need a more discoverable keyboard/double-click affordance; avoid making every row taller by default.
+For structured timestamps, prototype subtle nondestructive time-gap markers when adjacent entries are separated by a configurable gap. This gives a stream shape without a full minimap, but requires explicit time-zone semantics. Double-clicking a row toggles its continuation details. Make the same action discoverable from the keyboard.
 
 ### Offer richer workflows once a single-file session is predictable
 

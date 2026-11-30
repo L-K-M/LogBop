@@ -1,6 +1,6 @@
 import Foundation
 import LogViewerCore
-import LogViewerUI
+@testable import LogViewerUI
 import XCTest
 
 final class LogFilterTests: XCTestCase {
@@ -82,12 +82,54 @@ final class LogFilterTests: XCTestCase {
     }
 
     @MainActor
-    private func waitForResult(_ filter: LogFilter, query: LogQuery, capture: UUID) async throws {
+    func testRapidQueryEditsSettleOnTheFinalRowsAndHighlight() async throws {
+        let rows = (0..<50).map { LogEntry(id: $0, message: "message \($0)") }
+        let capture = UUID()
+        let filter = LogFilter()
+        defer { filter.stop() }
+
+        for index in 0..<10 {
+            filter.update(rows, revision: 1, captureID: capture, query: LogQuery(text: "message \(index)"))
+        }
+
+        let latest = LogQuery(text: "message 9")
+        try await waitForResult(filter, query: latest, capture: capture, revision: 1)
+        XCTAssertEqual(filter.entries.map(\.id), [9])
+        XCTAssertEqual(filter.highlight?.pattern, "message 9")
+    }
+
+    @MainActor
+    func testLiveRevisionDoesNotRestartDebounceAfterTheQuerySettles() async throws {
+        var debounceCalls = 0
+        let filter = LogFilter(waitForQueryDebounce: { debounceCalls += 1 })
+        defer { filter.stop() }
+        let capture = UUID()
+        let query = LogQuery(text: "alpha")
+        let rows = [LogEntry(id: 0, message: "alpha")]
+
+        filter.update(rows, revision: 1, captureID: capture, query: query)
+        try await waitForResult(filter, query: query, capture: capture, revision: 1)
+        XCTAssertEqual(debounceCalls, 1)
+
+        let appended = rows + [LogEntry(id: 1, message: "alpha again")]
+        filter.update(appended, revision: 2, captureID: capture, query: query)
+        try await waitForResult(filter, query: query, capture: capture, revision: 2)
+        XCTAssertEqual(filter.entries, appended)
+        XCTAssertEqual(debounceCalls, 1)
+    }
+
+    @MainActor
+    private func waitForResult(_ filter: LogFilter, query: LogQuery, capture: UUID, revision: Int? = nil) async throws {
+        func isApplied() -> Bool {
+            if let revision { return filter.isApplied(query, captureID: capture, revision: revision) }
+            return filter.isApplied(query, captureID: capture)
+        }
+
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-        while !filter.isApplied(query, captureID: capture), ContinuousClock.now < deadline {
+        while !isApplied(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertTrue(filter.isApplied(query, captureID: capture))
+        XCTAssertTrue(isApplied())
         XCTAssertFalse(filter.isFiltering)
     }
 }
