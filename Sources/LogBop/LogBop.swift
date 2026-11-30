@@ -134,6 +134,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.session.findPreviousRequest += 1
     }
 
+    @objc private func goToTime(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.goToTimeRequest += 1
+    }
+
     @objc private func toggleFollow(_ sender: Any?) {
         guard let window = NSApp.keyWindow as? LogWindow else { return }
         window.viewState.setFollow(!window.viewState.follow, tailID: window.session.entries.last?.id)
@@ -162,7 +166,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let window = NSApp.keyWindow as? LogWindow
         switch menuItem.action {
-        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)):
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(goToTime(_:)),
+             #selector(jumpToLatest(_:)):
             return window != nil
         case #selector(increaseTextSize(_:)):
             return window?.viewState.canIncreaseTextSize == true
@@ -290,6 +295,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let previous = findMenu.addItem(withTitle: "Find Previous", action: #selector(findPrevious(_:)), keyEquivalent: "g")
         previous.keyEquivalentModifierMask = [.command, .shift]
         previous.target = self
+        findMenu.addItem(withTitle: "Go to Time…", action: #selector(goToTime(_:)), keyEquivalent: "l").target = self
 
         let view = submenu("View", in: bar)
         let follow = view.addItem(withTitle: "Follow New Entries", action: #selector(toggleFollow(_:)), keyEquivalent: "f")

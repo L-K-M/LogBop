@@ -284,18 +284,37 @@ public enum LogTimestamp {
         var text = text
         guard let parts = text.withUTF8({ components($0) }) else { return nil }
         // Days from civil (Howard Hinnant's algorithm).
-        let y = parts.month <= 2 ? parts.year - 1 : parts.year
-        let era = y / 400
-        let yoe = y - era * 400
-        let mp = (parts.month + 9) % 12
-        let doy = (153 * mp + 2) / 5 + parts.day - 1
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-        let days = era * 146097 + doe - 719468
+        let days = Self.daysFromCivil(year: parts.year, month: parts.month, day: parts.day)
         let local = Double(days * 86400 + parts.hour * 3600 + parts.minute * 60 + parts.second)
             + Double(parts.millis) / 1000
         let guess = Date(timeIntervalSince1970: local)
         let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
         return Date(timeIntervalSince1970: local - Double(offset))
+    }
+
+    /// Milliseconds since 01.01.1970 00:00:00.000, treating the logged fields
+    /// as civil time. No time zone is involved, so two timestamps from the same
+    /// log compare directly. Returns nil when `text` is not a valid timestamp.
+    public static func civilMilliseconds(_ text: String) -> Int64? {
+        var text = text
+        guard let parts = text.withUTF8({ components($0) }) else { return nil }
+        let days = Self.daysFromCivil(year: parts.year, month: parts.month, day: parts.day)
+        return Int64(days) * 86_400_000
+            + Int64(parts.hour) * 3_600_000
+            + Int64(parts.minute) * 60_000
+            + Int64(parts.second) * 1_000
+            + Int64(parts.millis)
+    }
+
+    /// Days from civil (Howard Hinnant's algorithm).
+    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = y / 400
+        let yoe = y - era * 400
+        let mp = (month + 9) % 12
+        let doy = (153 * mp + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
     }
 
     private static func daysInMonth(_ month: Int, year: Int) -> Int {

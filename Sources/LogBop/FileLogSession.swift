@@ -60,6 +60,7 @@ final class FileLogSession {
     var findRequest = 0
     var findNextRequest = 0
     var findPreviousRequest = 0
+    var goToTimeRequest = 0
 
     private let publicationInterval: Duration
     private let pollInterval: Duration

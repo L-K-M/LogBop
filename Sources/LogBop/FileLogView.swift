@@ -17,6 +17,9 @@ struct FileLogView: View {
     @State private var expanded: Set<LogEntry.ID> = []
     @State private var focusRequest = 0
     @State private var pendingMatch: MatchDirection?
+    @State private var showGoToTime = false
+    @State private var goToTimeInput = ""
+    @State private var goToTimeMessage: String?
 
     private enum MatchDirection { case next, previous }
 
@@ -52,6 +55,7 @@ struct FileLogView: View {
         }
         .onChange(of: session.findNextRequest) { _, _ in requestMatch(.next) }
         .onChange(of: session.findPreviousRequest) { _, _ in requestMatch(.previous) }
+        .onChange(of: session.goToTimeRequest) { _, _ in presentGoToTime() }
         .onChange(of: navigationReady) { _, ready in
             if ready, let direction = pendingMatch { requestMatch(direction) }
         }
@@ -63,6 +67,43 @@ struct FileLogView: View {
             refresh()
         }
         .onDisappear { filter.stop() }
+        .sheet(isPresented: $showGoToTime) {
+            GoToTimeSheet(input: $goToTimeInput, message: goToTimeMessage,
+                          onSubmit: submitGoToTime, onCancel: { showGoToTime = false })
+        }
+    }
+
+    private func presentGoToTime() {
+        goToTimeInput = goToTimeReference?.timeOfDay ?? ""
+        goToTimeMessage = nil
+        showGoToTime = true
+    }
+
+    /// The selected structured row, or the newest one, supplies the day for a
+    /// time-only target.
+    private var goToTimeReference: LogEntry? {
+        if let selection, let entry = filter.displayedEntry(id: selection), entry.isStructured { return entry }
+        return filter.entries.last(where: \.isStructured)
+    }
+
+    private func submitGoToTime() {
+        let reference = goToTimeReference?.timestamp
+        guard let target = LogTimeNavigation.target(for: goToTimeInput, referenceTimestamp: reference) else {
+            goToTimeMessage = "Enter a time such as 14:23, 14:23:45.123 or 30.11.2026 14:23."
+            return
+        }
+        guard let match = LogTimeNavigation.firstID(atOrAfter: target, in: filter.entries) else {
+            if let newest = filter.entries.last(where: \.isStructured) {
+                goToTimeMessage = "No entry at or after \(goToTimeInput). The newest retained entry is at \(newest.timeOfDay)."
+            } else {
+                goToTimeMessage = "This log has no parsed timestamps."
+            }
+            return
+        }
+        showGoToTime = false
+        viewState.setFollow(false, tailID: session.entries.last?.id)
+        selection = match
+        focusRequest += 1
     }
 
     private var entriesView: some View {
@@ -403,6 +444,41 @@ struct FileLogView: View {
         }
         if let window = hostWindow() { panel.beginSheetModal(for: window, completionHandler: export) }
         else { panel.begin(completionHandler: export) }
+    }
+}
+
+private struct GoToTimeSheet: View {
+    @Binding var input: String
+    let message: String?
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Go to Time")
+                .font(.headline)
+            Text("Jump to the first entry at or after a logged time.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            TextField("14:23:45.123", text: $input)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(onSubmit)
+            if let message {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                Button("Go", action: onSubmit)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
     }
 }
 

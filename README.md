@@ -22,7 +22,7 @@ The startup screen offers readable log locations under **macOS** and **Apps**. F
 
 Shortcuts include crash reports, Simulator logs, Chrome and Chromium, VS Code, Docker Desktop, Zoom, JetBrains IDEs, Colima, Homebrew build logs, and Homebrew service logs where available. A Chrome shortcut opens `chrome_debug.log` if it exists or browses the browser's data folder. That file appears when [Chrome's file logging](https://www.chromium.org/for-testers/enable-logging/) is enabled. Use **File → Log Locations** (⌘⇧O) to return to the shortcuts.
 
-Use **⌘F** to search the full header and continuation lines, with optional regex and case-sensitive matching. Use **⌘G** or **⇧⌘G** to move among matches. Filter by level or logger, inspect a row, or copy or save visible rows from the action menu. Double-click a row with continuation details to expand or collapse them. Scroll up or select an older row to pause follow, then choose **View → Jump to Latest** or press **⌘↓** to resume. The View menu also controls wrapping and text size.
+Use **⌘F** to search the full header and continuation lines, with optional regex and case-sensitive matching. Use **⌘G** or **⇧⌘G** to move among matches. Use **Edit → Find → Go to Time…** (⌘L) to jump to the first entry at or after a logged time. Filter by level or logger, inspect a row, or copy or save visible rows from the action menu. Double-click a row with continuation details to expand or collapse them. Scroll up or select an older row to pause follow, then choose **View → Jump to Latest** or press **⌘↓** to resume. The View menu also controls wrapping and text size.
 
 The **?** level toggle controls entries with no recognized level. The level buttons and the footer count across the full retained history.
 
@@ -30,7 +30,7 @@ The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it ret
 
 ## Swift package
 
-- `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery` and `LogProjection` for parsing and searching captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
+- `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery`, `LogProjection` and `LogTimeNavigation` for parsing, searching and time navigation over captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
 - `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced. To recolor the level filter pills, row level badges and the inspector's level label, set `.environment(\.logViewerTheme, theme)` with a `LogViewerTheme` that returns a `LogLevelStyle` for each level and color scheme. Without one, the views use `LogViewerTheme.standard`.
 - `LogBop` builds the standalone app.
 
