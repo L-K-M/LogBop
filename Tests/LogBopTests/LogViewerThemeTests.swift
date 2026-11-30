@@ -55,6 +55,19 @@ final class LogViewerThemeTests: XCTestCase {
         }
     }
 
+    /// The checks above resolve the system backgrounds of the machine running the tests. macOS 14
+    /// and 15 draw the light window background at (236, 236, 236), darker than later releases, so
+    /// pin it: the standard theme has to stay legible on the oldest macOS the package supports.
+    func testStandardLevelTextMeetsTextContrastOnOldestLightWindowBackground() throws {
+        let windowBackground = SRGBColor(red: 236 / 255, green: 236 / 255, blue: 236 / 255, alpha: 1)
+        for level in LogLevel.allCases {
+            let style = LogViewerTheme.standard.style(for: level, in: .light)
+            let text = try resolve(style.text, in: .light).composited(over: windowBackground)
+            assertContrast(text, on: windowBackground, atLeast: minimumTextContrast,
+                           "standard \(level) text on the macOS 14 light window background")
+        }
+    }
+
     /// The badge is what marks an ERROR row in a long list, so its fill has to read as a shape.
     func testMemphisErrorBadgeStandsOutFromListSurface() throws {
         for scheme in schemes {

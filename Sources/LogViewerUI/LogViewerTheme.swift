@@ -39,14 +39,18 @@ public struct LogViewerTheme: Sendable {
     /// The increased-contrast system colors from Apple's Human Interface Guidelines. As text on a
     /// white window the regular hues reach only 2.3 to 4.2:1, short of the 4.5:1 that the
     /// inspector label and inactive pills need.
+    ///
+    /// Light WARN and TRACE are a little darker than Apple's (201, 52, 0) and (108, 108, 112),
+    /// which reach only 4.47 and 4.43:1 on the (236, 236, 236) window background of macOS 14
+    /// and 15. These reach about 5:1 there.
     private static func increasedContrastHue(for level: LogLevel, in colorScheme: ColorScheme) -> Color {
         let isDark = colorScheme == .dark
         switch level {
         case .error: return isDark ? sRGB(255, 105, 97) : sRGB(215, 0, 21)
-        case .warn: return isDark ? sRGB(255, 179, 64) : sRGB(201, 52, 0)
+        case .warn: return isDark ? sRGB(255, 179, 64) : sRGB(189, 48, 0)
         case .info: return isDark ? sRGB(64, 156, 255) : sRGB(0, 64, 221)
         case .debug: return isDark ? sRGB(218, 143, 255) : sRGB(137, 68, 171)
-        case .trace, .unknown: return isDark ? sRGB(174, 174, 178) : sRGB(108, 108, 112)
+        case .trace, .unknown: return isDark ? sRGB(174, 174, 178) : sRGB(100, 100, 104)
         }
     }
 
