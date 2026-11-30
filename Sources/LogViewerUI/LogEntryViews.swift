@@ -3,6 +3,8 @@ import LogViewerCore
 import SwiftUI
 
 public struct LogLevelFilter: View {
+    @Environment(\.logViewerTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var levels: Set<LogLevel>
     var counts: [LogLevel: Int]
     var showsUnknown: Bool
@@ -21,7 +23,7 @@ public struct LogLevelFilter: View {
 
     public var body: some View {
         let availableLevels = showsUnknown ? LogLevel.filterable + [.unknown] : LogLevel.filterable
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(availableLevels, id: \.self) { level in
                 levelButton(level)
             }
@@ -30,6 +32,7 @@ public struct LogLevelFilter: View {
 
     private func levelButton(_ level: LogLevel) -> some View {
         let active = levels.contains(level)
+        let style = theme.style(for: level, in: colorScheme)
         let count = counts[level, default: 0]
         let symbol = level == .unknown ? "?" : String(level.label.prefix(1))
         let identifier = level == .unknown ? "unknown" : level.label.lowercased()
@@ -53,9 +56,10 @@ public struct LogLevelFilter: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(active ? level.color.opacity(0.22) : Color.clear, in: Capsule())
-            .foregroundStyle(active ? level.color : .secondary)
-            .overlay(Capsule().stroke(level.color.opacity(active ? 0.5 : 0.2)))
+            .background(active ? style.accentFill : Color.clear, in: Capsule())
+            .foregroundStyle(active ? style.onAccent : style.text)
+            // strokeBorder keeps the outline within the pill; stroke would straddle its edge.
+            .overlay(Capsule().strokeBorder(active ? Color.clear : style.text))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(level.diagnosticAccessibilityName)
@@ -88,6 +92,7 @@ public struct LogLevelFilter: View {
 public struct LogRow: View {
     private static let verticalPadding: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.logViewerTheme) private var theme
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
@@ -226,13 +231,14 @@ public struct LogRow: View {
     }
 
     private var severity: some View {
-        Text(entry.level.label)
+        let style = theme.style(for: entry.level, in: colorScheme)
+        return Text(entry.level.label)
             .font(metrics.levelFont)
             .lineLimit(1)
-            .foregroundStyle(.primary)
+            .foregroundStyle(style.badgeText)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(entry.level.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+            .background(style.badgeFill, in: RoundedRectangle(cornerRadius: 4))
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
@@ -267,6 +273,7 @@ public struct LogRow: View {
 
 public struct LogEntryInspector<CopyAction: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.logViewerTheme) private var theme
     @State private var formattedMessage: String?
     @State private var showFormattedMessage = false
     var entry: LogEntry
@@ -286,7 +293,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if entry.level != .unknown {
-                    Text(entry.level.label).font(.caption.weight(.bold)).foregroundStyle(entry.level.color)
+                    Text(entry.level.label).font(.caption.weight(.bold))
+                        .foregroundStyle(theme.style(for: entry.level, in: colorScheme).text)
                 }
                 if !entry.timestamp.isEmpty {
                     Text(entry.timestamp).font(.caption.monospaced())
@@ -374,19 +382,6 @@ private extension LogLevel {
         case .debug: return "Debug"
         case .trace: return "Trace"
         case .unknown: return "Unclassified"
-        }
-    }
-}
-
-extension LogLevel {
-    var color: Color {
-        switch self {
-        case .error: return .red
-        case .warn: return .orange
-        case .info: return .blue
-        case .debug: return .purple
-        case .trace: return .gray
-        case .unknown: return .secondary
         }
     }
 }
