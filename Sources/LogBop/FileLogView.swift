@@ -36,32 +36,50 @@ struct FileLogView: View {
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in refresh() }
+        .onChange(of: session.captureID) { _, _ in
+            selection = nil
+            expanded.removeAll()
+            refresh()
+        }
         .onDisappear { filter.stop() }
     }
 
     private var entriesView: some View {
         VStack(spacing: 0) {
-            LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                         follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                         expanded: $expanded, onCopy: { copy($0.fullText) },
-                         onFilterLogger: {
-                             guard !$0.isEmpty else { return }
-                             query.logger = $0
-                             query.loggerIsExact = true
-                         }, onSearch: {
-                             query.text = $0
-                             query.isRegex = false
-                         }) {
-                EmptyView()
-            }
-            .scrollContentBackground(.hidden)
-            .background(MemphisPalette.logSurface(colorScheme))
-            .overlay {
-                if filter.entries.isEmpty { emptyState }
-            }
+            entryList
             if let preview = session.preview {
                 LiveTailStrip(text: preview)
             }
+        }
+    }
+
+    private var entryList: some View {
+        LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
+                     follow: follow && rowsAreCurrent, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                     expanded: $expanded, onCopy: {
+                         guard rowsAreCurrent else { return }
+                         copy($0.fullText)
+                     },
+                     onFilterLogger: {
+                         guard rowsAreCurrent, !$0.isEmpty else { return }
+                         var updated = query
+                         updated.logger = $0
+                         updated.loggerIsExact = true
+                         query = updated
+                     }, onSearch: {
+                         guard rowsAreCurrent else { return }
+                         var updated = query
+                         updated.text = $0
+                         updated.isRegex = false
+                         query = updated
+                     }) {
+            EmptyView()
+        }
+        .scrollContentBackground(.hidden)
+        .background(MemphisPalette.logSurface(colorScheme))
+        .disabled(!rowsAreCurrent)
+        .overlay {
+            if !query.isValid || filter.entries.isEmpty { emptyState }
         }
     }
 
@@ -72,11 +90,11 @@ struct FileLogView: View {
                                prompt: query.isRegex ? "Regular expression" : "Search messages and stack traces",
                                focusRequest: session.findRequest)
                     .overlay {
-                        if !filter.regexValid {
+                        if !query.isValid {
                             RoundedRectangle(cornerRadius: 5).stroke(.red, lineWidth: 1.5).allowsHitTesting(false)
                         }
                     }
-                    .help(filter.regexValid ? "Find (⌘F)" : "Invalid regular expression")
+                    .help(query.isValid ? "Find (⌘F)" : regexError)
                 Toggle(isOn: $query.isRegex) { Text(".*").monospaced() }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
                     .help("Regular expression")
@@ -141,14 +159,24 @@ struct FileLogView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if !filter.regexValid {
-            ContentUnavailableView("Invalid regular expression", systemImage: "exclamationmark.magnifyingglass",
-                                   description: Text("Edit the pattern to continue."))
+        if !query.isValid {
+            ContentUnavailableView {
+                Label(regexError, systemImage: "exclamationmark.magnifyingglass")
+            } description: {
+                Text(query.isComplex ? "Simplify the pattern or switch to literal search." : "Edit the pattern to continue.")
+            } actions: {
+                Button("Reset Filters", action: resetFilters)
+            }
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
         } else if !session.entries.isEmpty {
-            ContentUnavailableView("No matching entries", systemImage: "line.3.horizontal.decrease.circle",
-                                   description: Text("Adjust your search or filters."))
+            ContentUnavailableView {
+                Label("No matching entries", systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text(filterDescription)
+            } actions: {
+                Button("Reset Filters", action: resetFilters)
+            }
         } else {
             switch session.status {
             case .opening, .reading:
@@ -157,12 +185,48 @@ struct FileLogView: View {
                 ContentUnavailableView("Couldn’t read the log", systemImage: "exclamationmark.triangle",
                                        description: Text(message))
             case .watching:
-                ContentUnavailableView("Waiting for log entries", systemImage: "text.alignleft")
+                ContentUnavailableView("No log entries yet", systemImage: "text.alignleft",
+                                       description: Text("The file is open and being followed."))
             case .waitingForFile:
                 ContentUnavailableView("Waiting for the log file", systemImage: "clock",
                                        description: Text("LogBop will start reading when the file appears."))
             }
         }
+    }
+
+    private var regexError: String {
+        query.isComplex ? "Regular expression is too complex" : "Invalid regular expression"
+    }
+
+    private var filterDescription: String {
+        var filters: [String] = []
+        if !query.text.isEmpty {
+            let kind = query.isRegex ? "pattern" : "text"
+            filters.append("\(kind) \(quotedFilter(query.text))")
+        }
+        if !query.logger.isEmpty {
+            let kind = query.loggerIsExact ? "logger" : "logger containing"
+            filters.append("\(kind) \(quotedFilter(query.logger))")
+        }
+        if query.levels.count < LogLevel.allCases.count {
+            let levels = LogLevel.allCases.filter { query.levels.contains($0) }.map(\.label)
+            filters.append(levels.isEmpty ? "no levels selected" : "levels \(levels.joined(separator: ", "))")
+        }
+        return filters.isEmpty ? "Adjust your search or filters." : "Active filters include \(filters.joined(separator: " and "))."
+    }
+
+    private func quotedFilter(_ value: String) -> String {
+        let end = value.index(value.startIndex, offsetBy: 80, limitedBy: value.endIndex) ?? value.endIndex
+        return "“\(value[..<end])\(end < value.endIndex ? "…" : "")”"
+    }
+
+    private func resetFilters() {
+        var updated = query
+        updated.text = ""
+        updated.logger = ""
+        updated.loggerIsExact = false
+        updated.levels = Set(LogLevel.allCases)
+        query = updated
     }
 
     private var statusBar: some View {
@@ -214,16 +278,23 @@ struct FileLogView: View {
     }
 
     private var selectedEntry: LogEntry? {
-        guard let selection else { return nil }
-        let entries = session.entries
+        guard rowsAreCurrent, let selection else { return nil }
+        let entries = filter.entries
         let index = LogProjection.lowerBound(entries, id: selection)
         return index < entries.count && entries[index].id == selection ? entries[index] : nil
     }
 
     private func refresh() {
-        if let selection, selectedEntry == nil { self.selection = nil; expanded.remove(selection) }
-        if let first = session.entries.first?.id { expanded = expanded.filter { $0 >= first } }
-        filter.update(session.entries, revision: session.revision, captureID: session.captureID, query: query)
+        let entries = session.entries
+        if let selection {
+            let index = LogProjection.lowerBound(entries, id: selection)
+            if index == entries.count || entries[index].id != selection {
+                self.selection = nil
+                expanded.remove(selection)
+            }
+        }
+        if let first = entries.first?.id { expanded = expanded.filter { $0 >= first } }
+        filter.update(entries, revision: session.revision, captureID: session.captureID, query: query)
     }
 
     private func copy(_ text: String) {
@@ -232,9 +303,9 @@ struct FileLogView: View {
         pasteboard.setString(text, forType: .string)
     }
 
-    private var canExport: Bool {
-        !filter.entries.isEmpty && filter.isApplied(query, captureID: session.captureID)
-    }
+    private var rowsAreCurrent: Bool { filter.isApplied(query, captureID: session.captureID) }
+
+    private var canExport: Bool { rowsAreCurrent && !filter.entries.isEmpty }
 
     private func save() {
         guard canExport else { return }

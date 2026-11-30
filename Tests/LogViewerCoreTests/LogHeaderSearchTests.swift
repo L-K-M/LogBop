@@ -48,4 +48,36 @@ final class LogHeaderSearchTests: XCTestCase {
         projection.update(entries, query: LogQuery(text: "plain text"))
         XCTAssertEqual(projection.entries.map(\.id), [2])
     }
+
+    func testSearchCanCrossHeaderFieldsAndAnchorToTheWholeHeader() {
+        let entries = entries()
+        var projection = LogProjection()
+        for query in [
+            LogQuery(text: "[main] com.example.App"),
+            LogQuery(text: #"^09\.10\.2026.*\[main\] com\.example\.App Started$"#, isRegex: true),
+        ] {
+            XCTAssertTrue(query.matches(entries[0]))
+            projection.update(entries, query: query)
+            XCTAssertEqual(projection.entries.map(\.id), [0])
+        }
+
+        let messageOnlyAnchor = LogQuery(text: "^Started$", isRegex: true)
+        XCTAssertFalse(messageOnlyAnchor.matches(entries[0]))
+    }
+
+    func testSearchRespectsTheDetailsScope() {
+        let entry = LogEntry(id: 0, message: "Unable to start", details: ["java.io.IOException: timeout"])
+        var projection = LogProjection()
+        for isRegex in [false, true] {
+            var query = LogQuery(text: "timeout", isRegex: isRegex)
+            XCTAssertTrue(query.matches(entry))
+            projection.update([entry], query: query)
+            XCTAssertEqual(projection.entries, [entry])
+
+            query.includeDetails = false
+            XCTAssertFalse(query.matches(entry))
+            projection.update([entry], query: query)
+            XCTAssertTrue(projection.entries.isEmpty)
+        }
+    }
 }
