@@ -32,6 +32,15 @@ final class LogViewStateTests: XCTestCase {
         XCTAssertEqual(inactive.textScale, 1)
     }
 
+    func testLeavingABoundReturnsExactlyToTheActualTextSize() {
+        let state = LogViewState()
+        for _ in 0..<5 { state.increaseTextSize() }
+        XCTAssertEqual(state.textScale, 2)
+        for _ in 0..<5 { state.decreaseTextSize() }
+        XCTAssertEqual(state.textScale, 1, accuracy: 0.000_001)
+        XCTAssertTrue(state.isActualTextSize)
+    }
+
     func testTextSizeCommandsAreAvailableOnlyWhenTheyChangeTheScale() {
         let state = LogViewState()
         XCTAssertTrue(state.canIncreaseTextSize)
