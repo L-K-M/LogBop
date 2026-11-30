@@ -36,6 +36,7 @@ struct FileLogView: View {
             Divider()
             statusBar
         }
+        .environment(\.logViewerTheme, .memphis)
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
         .onChange(of: query) { _, _ in
