@@ -104,7 +104,7 @@ A mixed fixture shows the remaining gap: Logback (`15:00:10.123 [main] ERROR c.e
 
 ### Add a recent-files and drag-to-open workflow
 
-The welcome window and log windows accept drops. Finder, picker, drops, recents, and location shortcuts share an open path. Open Recent keeps up to ten user-opened paths and reports when a saved file is unavailable. Window identity follows the requested standardized path so independently retargetable symlinks remain independent. Consider restoring the set of open log windows after relaunch.
+The welcome window and log windows accept drops. Finder, picker, drops, recents, and location shortcuts share an open path. The File and Dock menus share a history of up to ten user-opened paths and report when a saved file is unavailable. Window identity follows the requested standardized path so independently retargetable symlinks remain independent. Consider restoring the set of open log windows after relaunch.
 
 ### Make routine actions discoverable and remember local preferences
 
@@ -174,7 +174,6 @@ Smaller, cheap to prototype and easy to ship behind a default-off setting:
 - **Animated hero.** The three log lines in the welcome artwork type in with a blinking caret (`TimelineView(.animation)` only while the welcome window is on screen, off under Reduce Motion).
 - **Thread coloring.** An optional 3 pt gutter stripe colored by a hash of the thread or request id so interleaved requests can be followed visually.
 - **Restart banner.** When structured timestamps jump backwards by more than a minute, show a “clock moved back / restarted” marker.
-- **Dock menu.** `applicationDockMenu` listing recent files.
 - **Palette-aware severity colors.** Level badges use system red/orange/blue/purple while the chrome is pink/aqua/yellow/violet; try error pink, warn yellow, info aqua, debug violet and trace gray while keeping differentiate-without-color readable.
 ### Turn a busy stream into something you can navigate
 
