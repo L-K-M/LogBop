@@ -24,6 +24,7 @@ public struct LogEntryList<TailMarker: View>: View {
     let onCopyContext: ((LogEntry) -> Void)?
     let onCopyJSON: ((LogEntry) -> Void)?
     let onFilterLogger: (String) -> Void
+    let onFilterThread: ((String) -> Void)?
     let onSearch: (String) -> Void
     let tailMarker: () -> TailMarker
 
@@ -35,7 +36,8 @@ public struct LogEntryList<TailMarker: View>: View {
                 onCopy: @escaping (LogEntry) -> Void, onKeyboardCopy: ((LogEntry) -> Void)? = nil,
                 onCopyContext: ((LogEntry) -> Void)? = nil, onCopyJSON: ((LogEntry) -> Void)? = nil,
                 onFilterLogger: @escaping (String) -> Void,
-                onSearch: @escaping (String) -> Void, onUserScrolledAway: (() -> Void)? = nil,
+                onFilterThread: ((String) -> Void)? = nil, onSearch: @escaping (String) -> Void,
+                onUserScrolledAway: (() -> Void)? = nil,
                 @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
         self.captureID = captureID
@@ -56,6 +58,7 @@ public struct LogEntryList<TailMarker: View>: View {
         self.onCopyContext = onCopyContext
         self.onCopyJSON = onCopyJSON
         self.onFilterLogger = onFilterLogger
+        self.onFilterThread = onFilterThread
         self.onSearch = onSearch
         self.tailMarker = tailMarker
     }
@@ -80,6 +83,9 @@ public struct LogEntryList<TailMarker: View>: View {
         }
         if !entry.logger.isEmpty {
             Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
+        }
+        if let onFilterThread, entry.isStructured, !entry.thread.isEmpty {
+            Button("Show Only This Thread") { onFilterThread(entry.thread) }
         }
         Button("Search for This Message") { onSearch(ANSIText.visibleText(in: entry.message)) }
     }
