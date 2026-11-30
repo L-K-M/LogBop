@@ -1,3 +1,4 @@
+import LogViewerCore
 @testable import LogBop
 import XCTest
 
@@ -110,5 +111,22 @@ final class LogViewStateTests: XCTestCase {
         state.userDidSelect(5, displayedTailID: 13, sessionTailID: 13)
         XCTAssertFalse(state.follow)
         XCTAssertEqual(state.missedCount(tailID: 14), 2)
+    }
+
+    func testLevelPresetRequestsCarryThePreset() {
+        let state = LogViewState()
+        state.applyLevelPreset(.warningsAndAbove)
+        XCTAssertEqual(state.levelPresetRequest, 1)
+        XCTAssertEqual(state.requestedLevelPreset.selection, [.warn, .error])
+        state.applyLevelPreset(.all)
+        XCTAssertEqual(state.levelPresetRequest, 2)
+        XCTAssertEqual(state.requestedLevelPreset.selection, Set(LogLevel.allCases))
+    }
+
+    func testClearFiltersRequestCounts() {
+        let state = LogViewState()
+        state.requestClearFilters()
+        state.requestClearFilters()
+        XCTAssertEqual(state.clearFiltersRequest, 2)
     }
 }
