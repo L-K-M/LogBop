@@ -50,4 +50,40 @@ final class LogEntryFidelityTests: XCTestCase {
         }
         XCTAssertNotNil(AEMLogLine.parse("29.02.2000 23:59:59.999 *INFO* [main] app.Reader Hello"))
     }
+
+    func testEditedMessageReplacesTheCapturedHeaderEverywhere() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["09.10.2026 14:23:45.123 *INFO* [main] app.Reader token=SECRET"])
+        var entry = try XCTUnwrap(capture.entries.first)
+        entry.message = "token=[redacted]"
+
+        XCTAssertFalse(entry.fullText.contains("SECRET"))
+        XCTAssertTrue(entry.fullText.contains("token=[redacted]"))
+        XCTAssertTrue(entry.headerLine.hasSuffix("token=[redacted]"))
+        XCTAssertFalse(LogQuery(text: "SECRET").matches(entry))
+        XCTAssertTrue(LogQuery(text: "redacted").matches(entry))
+    }
+
+    func testEditedLevelDropsTheCapturedToken() {
+        var entry = LogEntry(id: 0, timestamp: "09.10.2026 14:23:45.123", level: .info, thread: "main",
+                             logger: "app.Reader", message: "Hello", isStructured: true,
+                             originalHeader: "09.10.2026 14:23:45.123 *INFO* [main] app.Reader Hello",
+                             levelToken: "INFO")
+        entry.level = .warn
+        XCTAssertEqual(entry.headerLine, "09.10.2026 14:23:45.123 *WARN* [main] app.Reader Hello")
+        XCTAssertNil(entry.levelToken)
+    }
+
+    func testUnchangedAssignmentKeepsTheCapturedHeaderByteIdentical() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["09.10.2026 14:23:45.123 *INFO* [main] app.Reader Hello"])
+        var entry = try XCTUnwrap(capture.entries.first)
+        let before = entry.fullText
+        let message = entry.message
+        let level = entry.level
+        entry.message = message
+        entry.level = level
+        XCTAssertEqual(entry.fullText, before)
+        XCTAssertEqual(entry.headerLine, before)
+    }
 }
