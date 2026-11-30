@@ -112,6 +112,7 @@ public struct LogEntryList<TailMarker: View>: View {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
                 .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                .listRowSeparator(showsRowSeparators ? .automatic : .hidden)
             }
             .listStyle(.plain)
             .font(.system(.callout, design: .monospaced))
