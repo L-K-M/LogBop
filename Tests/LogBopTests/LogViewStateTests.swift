@@ -32,6 +32,50 @@ final class LogViewStateTests: XCTestCase {
         XCTAssertEqual(inactive.textScale, 1)
     }
 
+    func testTextSizeCommandsAreAvailableOnlyWhenTheyChangeTheScale() {
+        let state = LogViewState()
+        XCTAssertTrue(state.canIncreaseTextSize)
+        XCTAssertTrue(state.canDecreaseTextSize)
+        XCTAssertTrue(state.isActualTextSize)
+
+        for _ in 0..<20 { state.increaseTextSize() }
+        XCTAssertFalse(state.canIncreaseTextSize)
+        XCTAssertTrue(state.canDecreaseTextSize)
+        XCTAssertFalse(state.isActualTextSize)
+
+        for _ in 0..<20 { state.decreaseTextSize() }
+        XCTAssertTrue(state.canIncreaseTextSize)
+        XCTAssertFalse(state.canDecreaseTextSize)
+        XCTAssertFalse(state.isActualTextSize)
+
+        state.resetTextSize()
+        XCTAssertTrue(state.canIncreaseTextSize)
+        XCTAssertTrue(state.canDecreaseTextSize)
+        XCTAssertTrue(state.isActualTextSize)
+    }
+
+    func testTextSizeRoundTripsReturnToTheSameCommandState() {
+        let state = LogViewState()
+        for steps in 1...4 {
+            for _ in 0..<steps { state.increaseTextSize() }
+            XCTAssertFalse(state.isActualTextSize)
+            for _ in 0..<steps { state.decreaseTextSize() }
+            XCTAssertTrue(state.isActualTextSize, "\(steps) steps up and back")
+        }
+
+        // Four steps down from the largest size and back up land a few ulps
+        // below the bound, which must still count as the largest size.
+        for _ in 0..<20 { state.increaseTextSize() }
+        for _ in 0..<4 { state.decreaseTextSize() }
+        for _ in 0..<4 { state.increaseTextSize() }
+        XCTAssertFalse(state.canIncreaseTextSize)
+
+        for _ in 0..<20 { state.decreaseTextSize() }
+        for _ in 0..<4 { state.increaseTextSize() }
+        for _ in 0..<4 { state.decreaseTextSize() }
+        XCTAssertFalse(state.canDecreaseTextSize)
+    }
+
     func testPausedArrivalCountStartsFromTheCurrentTail() {
         let state = LogViewState()
         state.setFollow(false, tailID: 100)

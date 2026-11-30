@@ -5,10 +5,17 @@ import Observation
 @MainActor @Observable
 final class LogViewState {
     private static let textScaleStep: CGFloat = 1.15
+    private static let minimumTextScale: CGFloat = 0.7
+    private static let maximumTextScale: CGFloat = 2
+    private static let actualTextScale: CGFloat = 1
+    /// Repeated steps drift by a few ulps (four steps down from the largest
+    /// size and back up land just below it), so a scale this close to a
+    /// bound or to the actual size counts as being there.
+    private static let textScaleTolerance: CGFloat = 0.001
 
     private(set) var follow = true
     var wrap = true
-    private(set) var textScale: CGFloat = 1
+    private(set) var textScale = LogViewState.actualTextScale
     private(set) var jumpRequest = 0
     private var pausedAtTailID: Int?
 
@@ -28,16 +35,20 @@ final class LogViewState {
         jumpRequest += 1
     }
 
+    var canIncreaseTextSize: Bool { textScale < Self.maximumTextScale - Self.textScaleTolerance }
+    var canDecreaseTextSize: Bool { textScale > Self.minimumTextScale + Self.textScaleTolerance }
+    var isActualTextSize: Bool { abs(textScale - Self.actualTextScale) < Self.textScaleTolerance }
+
     func increaseTextSize() {
-        textScale = min(2, textScale * Self.textScaleStep)
+        textScale = min(Self.maximumTextScale, textScale * Self.textScaleStep)
     }
 
     func decreaseTextSize() {
-        textScale = max(0.7, textScale / Self.textScaleStep)
+        textScale = max(Self.minimumTextScale, textScale / Self.textScaleStep)
     }
 
     func resetTextSize() {
-        textScale = 1
+        textScale = Self.actualTextScale
     }
 
     func resetArrivalCount() {
