@@ -63,6 +63,7 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
+    private static let verticalPadding: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
     var entry: LogEntry
     var highlight: NSRegularExpression?
@@ -150,7 +151,7 @@ public struct LogRow: View {
                 .padding(.leading, 24)
             }
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, Self.verticalPadding)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             if !entry.details.isEmpty { toggle() }
@@ -209,6 +210,8 @@ public struct LogRow: View {
         let detailFont: Font
         let timeWidth: CGFloat
         let levelWidth: CGFloat
+        /// The height of a row showing one line of text, before list insets.
+        let singleLineRowHeight: CGFloat
 
         init(textScale: CGFloat = 1) {
             let scale = textScale.isFinite ? min(2, max(0.7, textScale)) : 1
@@ -222,6 +225,9 @@ public struct LogRow: View {
             let badgeFont = NSFont.monospacedSystemFont(ofSize: levelSize, weight: .bold)
             timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 2
             levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
+            // The time, logger and message columns all use this font.
+            let lineHeight = ceil(timeFont.ascender - timeFont.descender + timeFont.leading)
+            singleLineRowHeight = lineHeight + 2 * LogRow.verticalPadding
         }
     }
 }
