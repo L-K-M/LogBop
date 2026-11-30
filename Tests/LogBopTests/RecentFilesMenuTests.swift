@@ -128,13 +128,18 @@ final class RecentFilesMenuTests: XCTestCase {
         let url = URL(fileURLWithPath: "/tmp/logbop-menu-chosen.log")
         let recent = try recentFiles([url.path])
         var opened: [URL] = []
-        let recentMenu = RecentFilesMenu(recentFiles: recent, isOpen: { _ in false }, isAvailable: { _ in true }, open: { opened.append($0) })
+        var clears = 0
+        let recentMenu = RecentFilesMenu(recentFiles: recent, isOpen: { _ in false }, isAvailable: { _ in true },
+                                         open: { opened.append($0) }, didClear: { clears += 1 })
 
         let menu = recentMenu.makeDockMenu()
         menu.performActionForItem(at: 0)
         XCTAssertEqual(opened, [url])
+        XCTAssertEqual(clears, 0)
 
         menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == "Clear Menu" }))
         XCTAssertEqual(recent.urls, [])
+        // The app forgets the saved window frames of the cleared files here.
+        XCTAssertEqual(clears, 1)
     }
 }

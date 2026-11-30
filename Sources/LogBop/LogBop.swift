@@ -21,7 +21,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private lazy var recentFilesMenu = RecentFilesMenu(
         recentFiles: recentFiles,
         isOpen: { [weak self] url in self?.logWindows[url] != nil },
-        open: { [weak self] url in self?.openLogs([url], from: .recent) }
+        open: { [weak self] url in self?.openLogs([url], from: .recent) },
+        // Cleared files leave the history, so their window frames go too.
+        didClear: { [weak self] in self?.forgetStaleWindowFrames() }
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {

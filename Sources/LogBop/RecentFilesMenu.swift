@@ -11,21 +11,26 @@ final class RecentFilesMenu: NSObject, NSMenuDelegate {
     private let isOpen: (URL) -> Bool
     private let isAvailable: (URL) -> Bool
     private let open: (URL) -> Void
+    private let didClear: () -> Void
 
     /// - Parameters:
     ///   - isOpen: Whether a window already shows the file; open files are listed without probing.
     ///   - isAvailable: Whether a closed recent file can still be opened.
     ///   - open: Opens a chosen recent file.
+    ///   - didClear: Runs after Clear Menu empties the history, so the app can forget what it
+    ///     keeps for those files.
     init(
         recentFiles: RecentLogFiles,
         isOpen: @escaping (URL) -> Bool,
         isAvailable: @escaping (URL) -> Bool = { LogOpenRequest.resolve($0, from: .recent) != nil },
-        open: @escaping (URL) -> Void
+        open: @escaping (URL) -> Void,
+        didClear: @escaping () -> Void = {}
     ) {
         self.recentFiles = recentFiles
         self.isOpen = isOpen
         self.isAvailable = isAvailable
         self.open = open
+        self.didClear = didClear
     }
 
     /// Returns a freshly populated menu for `applicationDockMenu(_:)`.
@@ -78,5 +83,6 @@ final class RecentFilesMenu: NSObject, NSMenuDelegate {
 
     @objc private func clearRecentFiles(_ sender: Any?) {
         recentFiles.clear()
+        didClear()
     }
 }
