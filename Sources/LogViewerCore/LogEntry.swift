@@ -7,11 +7,11 @@ public enum LogLevel: Int, CaseIterable, Comparable, Sendable, Codable {
 
     public init(token: Substring) {
         switch token.uppercased() {
-        case "TRACE": self = .trace
-        case "DEBUG": self = .debug
-        case "INFO": self = .info
-        case "WARN", "WARNING": self = .warn
-        case "ERROR", "FATAL", "SEVERE": self = .error
+        case "TRACE", "VERBOSE", "FINEST": self = .trace
+        case "DEBUG", "DBG", "FINE", "FINER", "CONFIG": self = .debug
+        case "INFO", "INF", "NOTICE": self = .info
+        case "WARN", "WARNING", "WRN": self = .warn
+        case "ERROR", "ERR", "FATAL", "SEVERE", "CRIT", "CRITICAL", "ALERT", "EMERG": self = .error
         default: self = .unknown
         }
     }
@@ -45,9 +45,12 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
     /// True when the timestamp, thread and logger have been parsed.
     public var isStructured: Bool
     private var originalHeader: String?
+    /// The exact severity token, when a header supplied one.
+    public let levelToken: String?
 
     public init(id: Int, timestamp: String = "", level: LogLevel = .unknown, thread: String = "", logger: String = "",
-                message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil) {
+                message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil,
+                levelToken: String? = nil) {
         self.id = id
         self.timestamp = timestamp
         self.level = level
@@ -57,6 +60,7 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.details = details
         self.isStructured = isStructured
         self.originalHeader = originalHeader
+        self.levelToken = levelToken
     }
 
     /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
@@ -66,22 +70,28 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         return parts.dropLast().map { String($0.prefix(1)) }.joined(separator: ".") + "." + parts.last!
     }
 
-    /// Time of day part of the timestamp ("14:23:45.123").
+    /// The logged clock time without the date or time-zone suffix.
     public var timeOfDay: String {
-        timestamp.count >= 23 ? String(timestamp.suffix(12)) : timestamp
+        guard let match = Self.clockPattern?.firstMatch(in: timestamp, range: NSRange(timestamp.startIndex..., in: timestamp)),
+              let range = Range(match.range, in: timestamp) else { return timestamp }
+        return String(timestamp[range])
     }
+
+    private static let clockPattern = try? NSRegularExpression(
+        pattern: #"(?<![0-9])[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.,][0-9]+)?(?![0-9])"#)
 
     public var fullText: String {
         ([headerLine] + details).joined(separator: "\n")
     }
 
     public var headerLine: String {
-        originalHeader ?? (isStructured ? "\(timestamp) *\(level.label)* [\(thread)] \(logger) \(message)" : message)
+        originalHeader ?? (isStructured ? "\(timestamp) *\(levelToken ?? level.label)* [\(thread)] \(logger) \(message)" : message)
     }
 
     fileprivate var retainedTextBytes: Int {
-        let header = timestamp.utf8.count + thread.utf8.count + logger.utf8.count + message.utf8.count
-            + (originalHeader?.utf8.count ?? 0)
+        // A retained raw header already contains its parsed fields.
+        let header = originalHeader?.utf8.count ?? timestamp.utf8.count + thread.utf8.count
+            + logger.utf8.count + message.utf8.count + (levelToken?.utf8.count ?? 0)
         return details.reduce(header) { $0 + $1.utf8.count }
     }
 
@@ -130,6 +140,7 @@ public enum AEMLogLine {
     public struct Header: Equatable {
         public var timestamp: String
         public var level: LogLevel
+        public let levelToken: String
         public var thread: String
         public var logger: String
         public var message: String
@@ -141,12 +152,14 @@ public enum AEMLogLine {
     }
 
     private static func parseHeader(_ bytes: UnsafeBufferPointer<UInt8>) -> Header? {
-        guard bytes.count >= 27, bytes[23] == 32, bytes[24] == 42, isTimestamp(bytes) else { return nil }
+        guard bytes.count >= 27, bytes[23] == 32, bytes[24] == 42,
+              LogTimestamp.components(UnsafeBufferPointer(rebasing: bytes.prefix(23))) != nil else { return nil }
         var index = 25
         let levelEnd = min(bytes.count, index + 9)
         while index < levelEnd && bytes[index] != 42 { index += 1 }
         guard index < levelEnd else { return nil }
-        let level = LogLevel(token: Substring(decoding: bytes[25..<index], as: UTF8.self))
+        let token = String(decoding: bytes[25..<index], as: UTF8.self)
+        let level = LogLevel(token: token[...])
         index += 1
         guard index + 1 < bytes.count, bytes[index] == 32, bytes[index + 1] == 91 else { return nil }
         index += 2
@@ -166,66 +179,67 @@ public enum AEMLogLine {
         let logger = String(decoding: bytes[loggerStart..<index], as: UTF8.self)
         let message = index < bytes.count ? String(decoding: bytes[(index + 1)...], as: UTF8.self) : ""
         return Header(timestamp: String(decoding: bytes[0..<23], as: UTF8.self), level: level,
-                      thread: thread, logger: logger, message: message)
-    }
-
-    private static func isTimestamp(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
-        // dd.MM.yyyy HH:mm:ss.SSS
-        for position in 0..<23 {
-            let byte = bytes[position]
-            switch position {
-            case 2, 5, 19: guard byte == 46 else { return false }
-            case 10: guard byte == 32 else { return false }
-            case 13, 16: guard byte == 58 else { return false }
-            default: guard (48...57).contains(byte) else { return false }
-            }
-        }
-        return true
+                      levelToken: token, thread: thread, logger: logger, message: message)
     }
 }
 
 public enum LogTimestamp {
+    fileprivate struct Components {
+        let year: Int
+        let month: Int
+        let day: Int
+        let hour: Int
+        let minute: Int
+        let second: Int
+        let millis: Int
+    }
+
+    fileprivate static func components(_ bytes: UnsafeBufferPointer<UInt8>) -> Components? {
+        guard bytes.count == 19 || bytes.count == 23,
+              bytes[2] == 46, bytes[5] == 46, bytes[10] == 32,
+              bytes[13] == 58, bytes[16] == 58 else { return nil }
+
+        func number(_ range: Range<Int>) -> Int? {
+            var value = 0
+            for byte in bytes[range] {
+                guard (48...57).contains(byte) else { return nil }
+                value = value * 10 + Int(byte - 48)
+            }
+            return value
+        }
+
+        guard let day = number(0..<2), let month = number(3..<5), let year = number(6..<10),
+              let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
+              year > 0, (1...12).contains(month), (0..<24).contains(hour),
+              (0..<60).contains(minute), (0..<60).contains(second),
+              (1...daysInMonth(month, year: year)).contains(day) else { return nil }
+        var millis = 0
+        if bytes.count == 23 {
+            guard bytes[19] == 46, let fraction = number(20..<23) else { return nil }
+            millis = fraction
+        }
+
+        return Components(year: year, month: month, day: day, hour: hour,
+                          minute: minute, second: second, millis: millis)
+    }
+
     /// Parses "dd.MM.yyyy HH:mm:ss", optionally followed by ".SSS".
     public static func parse(_ text: String, timeZone: TimeZone) -> Date? {
         var text = text
-        return text.withUTF8 { bytes in
-            guard bytes.count == 19 || bytes.count == 23,
-                  bytes[2] == 46, bytes[5] == 46, bytes[10] == 32,
-                  bytes[13] == 58, bytes[16] == 58 else { return nil }
-
-            func number(_ range: Range<Int>) -> Int? {
-                var value = 0
-                for byte in bytes[range] {
-                    guard (48...57).contains(byte) else { return nil }
-                    value = value * 10 + Int(byte - 48)
-                }
-                return value
-            }
-
-            guard let day = number(0..<2), let month = number(3..<5), let year = number(6..<10),
-                  let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
-                  year > 0, (1...12).contains(month), (0..<24).contains(hour),
-                  (0..<60).contains(minute), (0..<60).contains(second),
-                  (1...daysInMonth(month, year: year)).contains(day) else { return nil }
-            var millis = 0
-            if bytes.count == 23 {
-                guard bytes[19] == 46, let fraction = number(20..<23) else { return nil }
-                millis = fraction
-            }
-
-            // Days from civil (Howard Hinnant's algorithm).
-            let y = month <= 2 ? year - 1 : year
-            let era = y / 400
-            let yoe = y - era * 400
-            let mp = (month + 9) % 12
-            let doy = (153 * mp + 2) / 5 + day - 1
-            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-            let days = era * 146097 + doe - 719468
-            let local = Double(days * 86400 + hour * 3600 + minute * 60 + second) + Double(millis) / 1000
-            let guess = Date(timeIntervalSince1970: local)
-            let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
-            return Date(timeIntervalSince1970: local - Double(offset))
-        }
+        guard let parts = text.withUTF8({ components($0) }) else { return nil }
+        // Days from civil (Howard Hinnant's algorithm).
+        let y = parts.month <= 2 ? parts.year - 1 : parts.year
+        let era = y / 400
+        let yoe = y - era * 400
+        let mp = (parts.month + 9) % 12
+        let doy = (153 * mp + 2) / 5 + parts.day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        let days = era * 146097 + doe - 719468
+        let local = Double(days * 86400 + parts.hour * 3600 + parts.minute * 60 + parts.second)
+            + Double(parts.millis) / 1000
+        let guess = Date(timeIntervalSince1970: local)
+        let offset = timeZone.secondsFromGMT(for: guess.addingTimeInterval(-Double(timeZone.secondsFromGMT(for: guess))))
+        return Date(timeIntervalSince1970: local - Double(offset))
     }
 
     private static func daysInMonth(_ month: Int, year: Int) -> Int {
@@ -257,6 +271,7 @@ public struct LogAccumulator: Sendable {
     /// Number of entries dropped from the front to respect `maximumEntries`.
     public private(set) var droppedCount = 0
     private var lastFinalizedID = -1
+    private var lastEntryHasExplicitHeader = false
     private let maximumDetailLines = 400
     private let format: Format
     private let maximumTextBytes: Int?
@@ -277,10 +292,12 @@ public struct LogAccumulator: Sendable {
                 if let last = flush() { finalized.append(last) }
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
-                             originalHeader: format == .automatic ? line : nil))
+                             originalHeader: (format == .automatic || header.level == .unknown) ? line : nil,
+                             levelToken: header.levelToken))
+                lastEntryHasExplicitHeader = true
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? (entries[last].isStructured || line.isEmpty)
-                                     : (Self.isContinuation(line) || line.isEmpty) {
+                                     : (line.isEmpty || Self.isContinuation(line, afterExplicitHeader: lastEntryHasExplicitHeader)) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -289,10 +306,10 @@ public struct LogAccumulator: Sendable {
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
-                let prefixedLevel = format == .automatic ? Self.prefixedLevel(line) : .unknown
-                let entry = LogEntry(id: nextID, level: prefixedLevel == .unknown ? Self.guessLevel(line) : prefixedLevel,
-                                     message: line)
-                add(entry)
+                let prefixedLevel = Self.prefixedLevel(line)
+                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(line)
+                add(LogEntry(id: nextID, level: level, message: line))
+                lastEntryHasExplicitHeader = prefixedLevel != .unknown
             }
         }
         trim()
@@ -309,6 +326,7 @@ public struct LogAccumulator: Sendable {
     public mutating func removeAll() {
         droppedCount += entries.count
         entries.removeAll()
+        lastEntryHasExplicitHeader = false
         retainedTextBytes = 0
     }
 
@@ -327,7 +345,8 @@ public struct LogAccumulator: Sendable {
             for entry in entries.prefix(drop) { retainedTextBytes -= entry.retainedTextBytes }
             if retainedTextBytes > maximumTextBytes {
                 let target = maximumTextBytes - maximumTextBytes / 10
-                while retainedTextBytes > target && drop < entries.count {
+                // Keep one readable entry even if it exceeds the budget on its own.
+                while retainedTextBytes > target && drop < entries.count - 1 {
                     retainedTextBytes -= entries[drop].retainedTextBytes
                     drop += 1
                 }
@@ -339,26 +358,41 @@ public struct LogAccumulator: Sendable {
         }
     }
 
-    static func guessLevel(_ line: String) -> LogLevel {
-        if line.contains("ERROR") || line.contains("Exception") || line.hasPrefix("Error") { return .error }
-        if line.contains("WARN") { return .warn }
-        return .unknown
+    private static func guessExceptionLevel(_ line: String) -> LogLevel {
+        guard let match = exceptionPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let range = Range(match.range(at: 1), in: line) else { return .unknown }
+        let simpleName = line[range].split(separator: ".").last ?? ""
+        let folded = simpleName.lowercased()
+        return folded.hasSuffix("exception") || folded.hasSuffix("error") || folded.hasSuffix("throwable") ? .error : .unknown
     }
 
-    private static let levelPrefix = try! NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE)\b"#)
+    /// A level token at the start of a line, optionally after a date/time prefix.
+    /// Matching is case-insensitive and requires a word boundary so prose such as
+    /// "informational" or "warningous" is not classified.
+    private static let levelPrefix = try? NSRegularExpression(
+        pattern: #"^(?:(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE|ERR|WRN|DBG|INF|NOTICE|CRIT(?:ICAL)?|ALERT|EMERG|FINE(?:ST|R)?|CONFIG|VERBOSE)\b"#,
+        options: [.caseInsensitive])
+
+    /// A dotted Java-style class name at the start of a line.
+    private static let exceptionPrefix = try? NSRegularExpression(
+        pattern: #"^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)"#)
 
     private static func prefixedLevel(_ line: String) -> LogLevel {
-        guard let match = levelPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+        guard let match = levelPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
         return LogLevel(token: line[range])
     }
 
-    private static func isContinuation(_ line: String) -> Bool {
+    private static func isContinuation(_ line: String, afterExplicitHeader: Bool) -> Bool {
         let text = LogEntry.traceText(line)
+        let indented = text.startIndex != line.startIndex
+        let clause = text.split(separator: ":", maxSplits: 1).first
+        let isExceptionClause = clause?.hasSuffix("Exception") == true
         return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
-            || LogEntry.isTraceFrame(line) || (text.startIndex != line.startIndex && text.hasPrefix("... "))
-            || (text.split(separator: ":", maxSplits: 1).first?.hasSuffix("Exception") == true)
+            || LogEntry.isTraceFrame(line) || (indented && text.hasPrefix("... "))
+            // Indented exceptions can extend a plain entry. A qualified,
+            // unindented exception only continues an explicit log header.
+            || (isExceptionClause && (indented || (afterExplicitHeader && clause?.contains(".") == true)))
     }
 }
 

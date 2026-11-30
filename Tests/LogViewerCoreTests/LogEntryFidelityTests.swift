@@ -1,0 +1,47 @@
+import LogViewerCore
+import XCTest
+
+final class LogEntryFidelityTests: XCTestCase {
+    func testAEMHeadersKeepKnownAliasesAndUnrecognizedTokens() throws {
+        for token in ["WARNING", "Severe", "FATAL", "VERBOSE", "NOTICE", "CRITICAL", "WARNINGX"] {
+            let line = "09.10.2026 14:23:45.123 *\(token)* [main] app.Reader Hello"
+            var capture = LogAccumulator()
+            capture.append(lines: [line])
+            let entry = try XCTUnwrap(capture.entries.first)
+            XCTAssertTrue(entry.isStructured)
+            XCTAssertEqual(entry.headerLine, line)
+            XCTAssertEqual(entry.fullText, line)
+        }
+    }
+
+    func testClockDisplayHandlesOptionalFractionsAndOffsets() {
+        for (timestamp, expected) in [
+            ("09.10.2026 14:23:45", "14:23:45"),
+            ("09.10.2026 14:23:45.123", "14:23:45.123"),
+            ("2026-10-09T14:23:45,123456+02:00", "14:23:45,123456"),
+            ("Oct 09 14:23:47", "14:23:47"),
+            ("2026-10-09", "2026-10-09"),
+            ("", ""),
+        ] {
+            XCTAssertEqual(LogEntry(id: 0, timestamp: timestamp, message: "x").timeOfDay, expected, timestamp)
+        }
+    }
+
+    func testImpossibleAEMDatesStayPlainText() throws {
+        for stamp in [
+            "31.04.2024 00:00:00.000", "29.02.1900 00:00:00.000",
+            "01.01.1970 24:00:00.000", "01.01.1970 00:60:00.000",
+            "01.01.1970 00:00:60.000", "00.01.1970 00:00:00.000",
+            "01.00.1970 00:00:00.000", "01.01.0000 00:00:00.000",
+        ] {
+            let line = "\(stamp) *INFO* [main] app.Reader Hello"
+            XCTAssertNil(AEMLogLine.parse(line), stamp)
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: [line])
+            let entry = try XCTUnwrap(capture.entries.first)
+            XCTAssertFalse(entry.isStructured)
+            XCTAssertEqual(entry.headerLine, line)
+        }
+        XCTAssertNotNil(AEMLogLine.parse("29.02.2000 23:59:59.999 *INFO* [main] app.Reader Hello"))
+    }
+}
