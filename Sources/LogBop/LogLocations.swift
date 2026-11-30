@@ -29,7 +29,7 @@ struct LogLocation: Identifiable, Equatable, Sendable {
         let unixLogs = systemRoot.appendingPathComponent("var/log", isDirectory: true)
         let appSupport = userLibrary.appendingPathComponent("Application Support", isDirectory: true)
         let dockerLogs = userLibrary.appendingPathComponent("Containers/com.docker.docker/Data/log", isDirectory: true)
-        let homebrewLogs = userLibrary.appendingPathComponent("Logs/Homebrew", isDirectory: true)
+        let homebrewBuildLogs = userLibrary.appendingPathComponent("Logs/Homebrew", isDirectory: true)
         let fileManager = FileManager.default
 
         func location(_ title: String, _ url: URL, group: Group, directory: Bool, note: String? = nil) -> Self? {
@@ -53,7 +53,36 @@ struct LogLocation: Identifiable, Equatable, Sendable {
                             note: "chrome_debug.log appears here when file logging is enabled.")
         }
 
-        return [
+        // `brew services` logs live under the Homebrew prefix, not in
+        // ~/Library/Logs/Homebrew (build logs). The `bin/brew` marker keeps a
+        // non-Homebrew /usr/local out, and preferring Apple silicon keeps
+        // titles, which are the IDs, unique when both prefixes exist.
+        let homebrewPrefix = ["opt/homebrew", "usr/local"].lazy
+            .map { systemRoot.appendingPathComponent($0, isDirectory: true) }
+            .first { fileManager.fileExists(atPath: $0.appendingPathComponent("bin/brew").path) }
+        let homebrewLogDirectory = homebrewPrefix?.appendingPathComponent("var/log", isDirectory: true)
+        let postgresqlLog = homebrewLogDirectory.flatMap { directory in
+            (13...20).reversed().compactMap { version in
+                location("PostgreSQL", directory.appendingPathComponent("postgresql@\(version).log"),
+                         group: .apps, directory: false)
+            }.first
+                ?? location("PostgreSQL", directory.appendingPathComponent("postgres.log"),
+                            group: .apps, directory: false)
+        }
+        let homebrewServiceLocations: [Self?] = [
+            homebrewLogDirectory.flatMap { location("Homebrew Services", $0, group: .apps, directory: true) },
+            homebrewLogDirectory.flatMap { location("Redis", $0.appendingPathComponent("redis.log"), group: .apps, directory: false) },
+            postgresqlLog,
+            homebrewLogDirectory.flatMap { location("PHP-FPM", $0.appendingPathComponent("php-fpm.log"), group: .apps, directory: false) },
+            homebrewLogDirectory.flatMap { location("NGINX", $0.appendingPathComponent("nginx/error.log"), group: .apps, directory: false) },
+            homebrewLogDirectory.flatMap { location("RabbitMQ", $0.appendingPathComponent("rabbitmq", isDirectory: true), group: .apps, directory: true) },
+            homebrewPrefix.flatMap {
+                location("MySQL", $0.appendingPathComponent("var/mysql", isDirectory: true), group: .apps, directory: true,
+                         note: "MySQL writes <hostname>.err here.")
+            },
+        ]
+
+        return ([
             console,
             location("System Log", unixLogs.appendingPathComponent("system.log"), group: .system, directory: false),
             location("Installer Log", unixLogs.appendingPathComponent("install.log"), group: .system, directory: false),
@@ -73,19 +102,14 @@ struct LogLocation: Identifiable, Equatable, Sendable {
             location("Docker Desktop", dockerLogs.appendingPathComponent("vm/init.log"), group: .apps, directory: false)
                 ?? location("Docker Desktop", dockerLogs, group: .apps, directory: true),
             location("Zoom", userLibrary.appendingPathComponent("Logs/zoom.us", isDirectory: true), group: .apps, directory: true),
-            location("Homebrew", homebrewLogs, group: .apps, directory: true),
-            location("PostgreSQL", homebrewLogs.appendingPathComponent("postgres.log"), group: .apps, directory: false),
-            location("MySQL", homebrewLogs.appendingPathComponent("mysql.log"), group: .apps, directory: false),
-            location("Redis", homebrewLogs.appendingPathComponent("redis.log"), group: .apps, directory: false),
-            location("PHP-FPM", homebrewLogs.appendingPathComponent("php-fpm.log"), group: .apps, directory: false),
-            location("NGINX", homebrewLogs.appendingPathComponent("nginx.log"), group: .apps, directory: false),
-            location("RabbitMQ", homebrewLogs.appendingPathComponent("rabbitmq.log"), group: .apps, directory: false),
+            location("Homebrew Build Logs", homebrewBuildLogs, group: .apps, directory: true),
+        ] + homebrewServiceLocations + [
             location("JetBrains IDEs", userLibrary.appendingPathComponent("Logs/JetBrains", isDirectory: true), group: .apps, directory: true),
             location("Colima", home.appendingPathComponent(".colima/_lima", isDirectory: true), group: .apps, directory: true),
             chrome("Google Chrome Beta", "Google/Chrome Beta"),
             chrome("Google Chrome Dev", "Google/Chrome Dev"),
             chrome("Google Chrome Canary", "Google/Chrome Canary"),
             chrome("Chromium", "Chromium"),
-        ].compactMap { $0 }
+        ]).compactMap { $0 }
     }
 }

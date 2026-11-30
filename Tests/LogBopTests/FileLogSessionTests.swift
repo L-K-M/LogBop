@@ -1,5 +1,6 @@
 import Foundation
 import LogViewerCore
+import Observation
 import XCTest
 @testable import LogBop
 
@@ -27,6 +28,36 @@ final class FileLogSessionTests: XCTestCase {
             XCTAssertEqual(session.revision, expectedPublications, "interval \(interval)")
             XCTAssertEqual(session.counts[.info], lineCount)
         }
+    }
+
+    @MainActor
+    func testCatchUpPreviewsOnlyTheUnterminatedTailAtTheEnd() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("catch-up.log")
+        // 175-byte lines put every 512 KiB batch boundary inside a line.
+        let line = "09.10.2026 14:23:45.123 *INFO* [main] com.example.App " + String(repeating: "x", count: 120) + "\n"
+        let tail = "09.10.2026 14:23:46.000 *INFO* [main] com.example.App still writing"
+        let lineCount = 1_572_864 / line.utf8.count
+        try (String(repeating: line, count: lineCount) + tail).write(to: url, atomically: true, encoding: .utf8)
+
+        let session = FileLogSession(url: url)
+        let recorder = PreviewRecorder(session)
+        let reader = Task { await session.read() }
+        defer { reader.cancel() }
+        try await waitFor { session.status == .watching }
+        XCTAssertEqual(recorder.previews.compactMap { $0 }, [tail])
+        // The tail appears together with the complete history.
+        XCTAssertEqual(recorder.changes.last?.rows.count, lineCount)
+        XCTAssertEqual(session.entries.count, lineCount)
+    }
+
+    func testVisiblePreviewIsTheFragmentOnlyAtTheEnd() {
+        XCTAssertEqual(FileLogSession.visiblePreview(fragment: "still writing", atEnd: true), "still writing")
+        XCTAssertNil(FileLogSession.visiblePreview(fragment: "middle of a complete li", atEnd: false))
+        XCTAssertNil(FileLogSession.visiblePreview(fragment: nil, atEnd: true))
+        XCTAssertNil(FileLogSession.visiblePreview(fragment: nil, atEnd: false))
     }
 
     @MainActor
@@ -73,6 +104,33 @@ final class FileLogSessionTests: XCTestCase {
             XCTAssertEqual(session.counts, [.info: 1])
             XCTAssertNil(session.preview)
             XCTAssertEqual(session.captureID, capture)
+        }
+    }
+
+    @MainActor
+    func testCommittedFragmentReachesTheRowsBeforeLeavingTheStrip() async throws {
+        try await withSession(initial: "INFO: growing") { url, session in
+            try await waitFor { session.preview == "INFO: growing" }
+            let recorder = PreviewRecorder(session)
+            try append(" line\n", to: url)
+            try await waitFor { session.revision == 1 && session.preview == nil }
+            XCTAssertEqual(recorder.changes, [.init(replaced: "INFO: growing", rows: ["INFO: growing line"])])
+        }
+    }
+
+    @MainActor
+    func testBurstPastTheBatchCapPublishesTheCommittedTailBeforeHidingTheStrip() async throws {
+        // The long interval means only the strip change can publish mid-burst.
+        try await withSession(initial: "INFO: first\nINFO: foo", publicationInterval: .seconds(10)) { url, session in
+            try await waitFor { session.revision == 1 && session.preview == "INFO: foo" }
+            let recorder = PreviewRecorder(session)
+            // More than one 512 KiB batch, so the first poll stops short of the end.
+            let burst = String(repeating: "INFO: " + String(repeating: "b", count: 90) + "\n", count: 8_000)
+            try append("bar\n" + burst, to: url)
+            try await waitFor { session.entries.count == 8_002 }
+            XCTAssertNil(session.preview)
+            XCTAssertEqual(recorder.changes.map(\.replaced), ["INFO: foo"])
+            XCTAssertEqual(recorder.changes.first?.rows.prefix(2), ["INFO: first", "INFO: foobar"])
         }
     }
 
@@ -202,14 +260,16 @@ final class FileLogSessionTests: XCTestCase {
     }
 
     @MainActor
-    private func withSession(initial: String, rateInterval: Duration = .seconds(2),
+    private func withSession(initial: String, publicationInterval: Duration = .milliseconds(100),
+                             rateInterval: Duration = .seconds(2),
                              _ run: (URL, FileLogSession) async throws -> Void) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("current.log")
         try Data(initial.utf8).write(to: url)
-        let session = FileLogSession(url: url, pollInterval: .milliseconds(10), rateInterval: rateInterval)
+        let session = FileLogSession(url: url, publicationInterval: publicationInterval, pollInterval: .milliseconds(10),
+                                     rateInterval: rateInterval)
         let reader = Task { await session.read() }
         defer { reader.cancel() }
         try await run(url, session)
@@ -232,4 +292,42 @@ final class FileLogSessionTests: XCTestCase {
     }
 
     private enum WaitError: Error { case timedOut }
+
+    /// Records every preview change, including ones that come and go between
+    /// two checks of a polling test. Observation reports a change before the
+    /// new value is stored, so each change holds the outgoing preview and the
+    /// rows published beside its successor.
+    @MainActor
+    private final class PreviewRecorder {
+        struct Change: Equatable {
+            var replaced: String?
+            var rows: [String]
+        }
+
+        private(set) var changes: [Change] = []
+        private let session: FileLogSession
+
+        init(_ session: FileLogSession) {
+            self.session = session
+            observe()
+        }
+
+        /// Each preview the session has held since recording began, oldest first.
+        var previews: [String?] { changes.map(\.replaced) + [session.preview] }
+
+        private func observe() {
+            withObservationTracking {
+                _ = session.preview
+            } onChange: { [weak self] in
+                // The session mutates on the main actor. Re-registering before
+                // returning catches the next change, however soon it follows.
+                MainActor.assumeIsolated { self?.record() }
+            }
+        }
+
+        private func record() {
+            changes.append(Change(replaced: session.preview, rows: session.entries.map(\.message)))
+            observe()
+        }
+    }
 }

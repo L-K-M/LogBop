@@ -3,6 +3,8 @@ import LogViewerCore
 import SwiftUI
 
 public struct LogLevelFilter: View {
+    @Environment(\.logViewerTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var levels: Set<LogLevel>
     var counts: [LogLevel: Int]
     var showsUnknown: Bool
@@ -21,7 +23,7 @@ public struct LogLevelFilter: View {
 
     public var body: some View {
         let availableLevels = showsUnknown ? LogLevel.filterable + [.unknown] : LogLevel.filterable
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(availableLevels, id: \.self) { level in
                 levelButton(level)
             }
@@ -30,6 +32,7 @@ public struct LogLevelFilter: View {
 
     private func levelButton(_ level: LogLevel) -> some View {
         let active = levels.contains(level)
+        let style = theme.style(for: level, in: colorScheme)
         let count = counts[level, default: 0]
         let symbol = level == .unknown ? "?" : String(level.label.prefix(1))
         let identifier = level == .unknown ? "unknown" : level.label.lowercased()
@@ -42,15 +45,21 @@ public struct LogLevelFilter: View {
             HStack(spacing: 3) {
                 Text(symbol).font(.caption.weight(.bold))
                     .strikethrough(!active)
-                if count > 0 {
-                    Text(count > 999 ? "999+" : "\(count)").font(.caption2.monospacedDigit())
+                // The slot is as wide as its widest usual value, so the pills,
+                // and the logger field after them, stay put as counts arrive.
+                ZStack(alignment: .trailing) {
+                    Text(verbatim: Self.countSlotTemplate).hidden()
+                    Text(verbatim: Self.compactCount(count))
+                        .opacity(count == 0 ? 0.5 : 1)
                 }
+                .font(.caption2.monospacedDigit())
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
-            .background(active ? level.color.opacity(0.22) : Color.clear, in: Capsule())
-            .foregroundStyle(active ? level.color : .secondary)
-            .overlay(Capsule().stroke(level.color.opacity(active ? 0.5 : 0.2)))
+            .background(active ? style.accentFill : Color.clear, in: Capsule())
+            .foregroundStyle(active ? style.onAccent : style.text)
+            // strokeBorder keeps the outline within the pill; stroke would straddle its edge.
+            .overlay(Capsule().strokeBorder(active ? Color.clear : style.text))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(level.diagnosticAccessibilityName)
@@ -60,10 +69,30 @@ public struct LogLevelFilter: View {
         .accessibilityIdentifier("log-level-" + identifier)
         .help(help)
     }
+
+    /// The widest `compactCount` below 100,000. Larger counts widen their pill.
+    private static let countSlotTemplate = "9.9k"
+
+    /// A short pill count: exact below 1,000, then one floored decimal below
+    /// 10 units ("1.2k", never "10.0k"), then whole units ("40k", "12M").
+    /// The pill's help and accessibility value keep the exact count.
+    /// Not `.notation(.compactName)`: German and Swiss locales don't abbreviate
+    /// thousands ("40’000"), which would overflow the slot.
+    static func compactCount(_ count: Int) -> String {
+        guard count >= 1_000 else { return String(count) }
+
+        let (unit, suffix) = count >= 1_000_000 ? (1_000_000, "M") : (1_000, "k")
+        let whole = count / unit
+        guard whole < 10 else { return "\(whole)\(suffix)" }
+
+        return "\(whole).\(count % unit / (unit / 10))\(suffix)"
+    }
 }
 
 public struct LogRow: View {
+    private static let verticalPadding: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.logViewerTheme) private var theme
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
@@ -71,24 +100,25 @@ public struct LogRow: View {
     var toggle: () -> Void
     var onMessageExpansionChange: (Bool) -> Void
     var loggerWidth: CGFloat
-    var showMetadata: Bool
+    var columns: LogRowColumns
     var dateSeparator: String?
     var metrics: Metrics
 
+    /// A standalone row reserves only the columns its own entry needs.
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
         self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230,
-                  showMetadata: entry.isStructured, metrics: Metrics(), toggle: toggle)
+                  columns: LogRowColumns([entry]), metrics: Metrics(), toggle: toggle)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void,
+         loggerWidth: CGFloat, columns: LogRowColumns, metrics: Metrics, toggle: @escaping () -> Void,
          onMessageExpansionChange: @escaping (Bool) -> Void = { _ in }, dateSeparator: String? = nil) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
-        self.showMetadata = showMetadata
+        self.columns = columns
         self.metrics = metrics
         self.dateSeparator = dateSeparator
         self.toggle = toggle
@@ -96,6 +126,9 @@ public struct LogRow: View {
     }
 
     public var body: some View {
+        // Trailing blank details stay in the entry but disclose nothing, so
+        // the chevron, its count and the double-click all use this count.
+        let traceLineCount = entry.significantDetailCount
         VStack(alignment: .leading, spacing: 2) {
             if let dateSeparator {
                 Text(dateSeparator)
@@ -107,25 +140,30 @@ public struct LogRow: View {
                     .accessibilityAddTraits(.isHeader)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if showMetadata {
+                switch columns {
+                case .metadata:
                     timeColumn
                     levelColumn
                     loggerColumn
-                } else if entry.level != .unknown {
-                    severity
+                case .levelAndMessage:
+                    levelColumn
+                case .message:
+                    EmptyView()
                 }
                 message
                     .font(metrics.font)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if !entry.details.isEmpty {
+                if traceLineCount > 0 {
                     Button(action: toggle) {
-                        Label("\(entry.details.count)", systemImage: expanded ? "chevron.down" : "chevron.right")
+                        Label("\(traceLineCount)", systemImage: expanded ? "chevron.down" : "chevron.right")
                             .font(.caption)
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(entry.details.count) \(entry.details.count == 1 ? "line" : "lines")")
+                    // The greedy message would squeeze the count to nothing.
+                    .fixedSize()
+                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(traceLineCount) \(traceLineCount == 1 ? "line" : "lines")")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("log-stack-trace-\(entry.id)")
                     .help(entry.rootCause ?? "Stack trace")
@@ -150,10 +188,10 @@ public struct LogRow: View {
                 .padding(.leading, 24)
             }
         }
-        .padding(.vertical, 1)
+        .padding(.vertical, Self.verticalPadding)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if !entry.details.isEmpty { toggle() }
+            if traceLineCount > 0 { toggle() }
         })
     }
 
@@ -171,6 +209,7 @@ public struct LogRow: View {
             .accessibilityHidden(!entry.isStructured)
     }
 
+    /// Always framed: the priority-1 message squeezes an unframed badge to its padding.
     @ViewBuilder private var levelColumn: some View {
         if entry.isStructured || entry.level != .unknown {
             severity.frame(width: metrics.levelWidth, alignment: .leading)
@@ -195,13 +234,14 @@ public struct LogRow: View {
     }
 
     private var severity: some View {
-        Text(entry.level.label)
+        let style = theme.style(for: entry.level, in: colorScheme)
+        return Text(entry.level.label)
             .font(metrics.levelFont)
             .lineLimit(1)
-            .foregroundStyle(.primary)
+            .foregroundStyle(style.badgeText)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(entry.level.color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+            .background(style.badgeFill, in: RoundedRectangle(cornerRadius: 4))
             .accessibilityLabel(entry.level.diagnosticAccessibilityName)
     }
 
@@ -212,6 +252,8 @@ public struct LogRow: View {
         let detailFont: Font
         let timeWidth: CGFloat
         let levelWidth: CGFloat
+        /// The height of a row showing one line of text, before list insets.
+        let singleLineRowHeight: CGFloat
         /// The width of every character in `font`, which is monospaced.
         private let advance: CGFloat
 
@@ -227,6 +269,9 @@ public struct LogRow: View {
             let badgeFont = NSFont.monospacedSystemFont(ofSize: levelSize, weight: .bold)
             timeWidth = ceil(("00:00:00.000" as NSString).size(withAttributes: [.font: timeFont]).width) + 2
             levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
+            // The time, logger and message columns all use this font.
+            let lineHeight = ceil(timeFont.ascender - timeFont.descender + timeFont.leading)
+            singleLineRowHeight = lineHeight + 2 * LogRow.verticalPadding
             advance = ("0" as NSString).size(withAttributes: [.font: timeFont]).width
         }
 
@@ -240,6 +285,7 @@ public struct LogRow: View {
 
 public struct LogEntryInspector<CopyAction: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.logViewerTheme) private var theme
     @State private var formattedMessage: String?
     @State private var showFormattedMessage = false
     var entry: LogEntry
@@ -259,7 +305,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 if entry.level != .unknown {
-                    Text(entry.level.label).font(.caption.weight(.bold)).foregroundStyle(entry.level.color)
+                    Text(entry.level.label).font(.caption.weight(.bold))
+                        .foregroundStyle(theme.style(for: entry.level, in: colorScheme).text)
                 }
                 if !entry.timestamp.isEmpty {
                     Text(entry.timestamp).font(.caption.monospaced())
@@ -347,19 +394,6 @@ private extension LogLevel {
         case .debug: return "Debug"
         case .trace: return "Trace"
         case .unknown: return "Unclassified"
-        }
-    }
-}
-
-extension LogLevel {
-    var color: Color {
-        switch self {
-        case .error: return .red
-        case .warn: return .orange
-        case .info: return .blue
-        case .debug: return .purple
-        case .trace: return .gray
-        case .unknown: return .secondary
         }
     }
 }

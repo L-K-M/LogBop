@@ -5,6 +5,8 @@ import XCTest
 
 final class LogTextTests: XCTestCase {
     private let escape = "\u{1B}"
+    /// Keeps assertions about highlighted ranges independent of machine load.
+    private let generousBudget: Duration = .seconds(60)
 
     func testPlainRowsKeepTheStringFastPath() {
         let raw = "09.10.2026 14:23:45.123 *INFO* [main] a.B plain"
@@ -15,7 +17,7 @@ final class LogTextTests: XCTestCase {
     func testStylesAndSearchHighlightsShareTheVisibleText() {
         let raw = "\(escape)[1;31mERR\(escape)[0m build \(escape)[32mfailed\(escape)[0m in 2s"
         let highlight = try! NSRegularExpression(pattern: "fail|err", options: .caseInsensitive)
-        let attributed = LogText.attributed(raw, highlight: highlight, scheme: .dark)
+        let attributed = LogText.attributed(raw, highlight: highlight, scheme: .dark, budget: generousBudget)
         XCTAssertEqual(String(attributed.characters), "ERR build failed in 2s")
         let runs = Array(attributed.runs)
         XCTAssertEqual(runs.map { String(attributed[$0.range].characters) }, ["ERR", " build ", "fail", "ed", " in 2s"])
@@ -33,17 +35,45 @@ final class LogTextTests: XCTestCase {
     func testHighlightingStopsAfterTheFirstFiftyMatches() throws {
         let regex = try NSRegularExpression(pattern: "x")
         let source = String(repeating: "x ", count: 80)
-        let attributed = LogText.attributed(source, highlight: regex, scheme: .light)
+        let attributed = LogText.attributed(source, highlight: regex, scheme: .light, budget: generousBudget)
 
         XCTAssertEqual(attributed.runs.filter { $0.backgroundColor != nil }.count, 50)
         XCTAssertNil(attributed.runs.last?.backgroundColor)
+    }
+
+    func testSlowHighlightStopsAtTheDeadlineAndKeepsEarlierMatches() throws {
+        // `^OK` matches at once. Every later start then tries exponentially
+        // many ways to split the run of a's, which takes seconds unbounded.
+        let regex = try NSRegularExpression(pattern: "^OK|(?:a|[a]a)+b", options: .caseInsensitive)
+        let tail = " " + String(repeating: "a", count: 34) + "!"
+
+        let start = ContinuousClock.now
+        let attributed = LogText.attributed("OK" + tail, highlight: regex, scheme: .light, budget: .milliseconds(20))
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(100))
+
+        let runs = Array(attributed.runs)
+        XCTAssertEqual(runs.map { String(attributed[$0.range].characters) }, ["OK", tail])
+        XCTAssertNotNil(runs.first?.backgroundColor)
+        XCTAssertNil(runs.last?.backgroundColor)
+    }
+
+    func testOneDeadlineCoversAllLinesOfARenderedTrace() throws {
+        // Each line takes tens of milliseconds unbounded. Once the deadline
+        // passes, the remaining lines must not be searched at all.
+        let regex = try NSRegularExpression(pattern: "^OK|(?:a|[a]a)+b", options: .caseInsensitive)
+        let lines = Array(repeating: "OK " + String(repeating: "a", count: 26) + "!", count: 120)
+
+        let start = ContinuousClock.now
+        _ = LogText.lines(lines, highlight: regex, scheme: .light)
+        XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(100))
     }
 
     func testCacheDistinguishesRegexOptions() throws {
         let sensitive = try NSRegularExpression(pattern: "error")
         let insensitive = try NSRegularExpression(pattern: "error", options: .caseInsensitive)
         XCTAssertNil(LogText.attributed("ERROR", highlight: sensitive, scheme: .light).runs.first?.backgroundColor)
-        XCTAssertNotNil(LogText.attributed("ERROR", highlight: insensitive, scheme: .light).runs.first?.backgroundColor)
+        XCTAssertNotNil(LogText.attributed("ERROR", highlight: insensitive, scheme: .light, budget: generousBudget)
+                            .runs.first?.backgroundColor)
     }
 
     func testPrettyInspectorKeepsHeaderAndTrace() throws {
