@@ -32,6 +32,7 @@ The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it ret
 
 - `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery`, `LogProjection` and `LogTimeNavigation` for parsing, searching and time navigation over captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
 - `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced. To recolor the level filter pills, row level badges and the inspector's level label, set `.environment(\.logViewerTheme, theme)` with a `LogViewerTheme` that returns a `LogLevelStyle` for each level and color scheme. Without one, the views use `LogViewerTheme.standard`.
+- `LogFilter` rescans the newest entries even when a host reuses a revision; change the revision whenever the entries change.
 - `LogBop` builds the standalone app.
 
 Run `swift test` here for automatic parsing, history limits, appends, rotation and truncation tests. On macOS it also checks log location discovery against temporary folders.

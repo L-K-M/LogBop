@@ -142,6 +142,43 @@ final class LogFilterTests: XCTestCase {
     }
 
     @MainActor
+    func testUpdateWithTheSameRevisionDuringAScanStillScansTheNewestRows() async throws {
+        let (enteredStream, entered) = AsyncStream<Void>.makeStream()
+        let (releaseStream, release) = AsyncStream<Void>.makeStream()
+        var gated = false
+        let filter = LogFilter(waitForQueryDebounce: {}, waitBeforeApplyingScan: {
+            guard !gated else { return }
+            gated = true
+            entered.yield()
+            for await _ in releaseStream { return }
+        })
+        defer {
+            filter.stop()
+            release.finish()
+        }
+        let capture = UUID()
+        let query = LogQuery(text: "match")
+        let first = [LogEntry(id: 0, message: "match one")]
+        let second = [LogEntry(id: 1, message: "match two")]
+
+        filter.update(first, revision: 1, captureID: capture, query: query)
+        var enteredIterator = enteredStream.makeAsyncIterator()
+        await enteredIterator.next()
+
+        // A host republishes rows without changing the revision while the
+        // first scan is still applying its result.
+        filter.update(second, revision: 1, captureID: capture, query: query)
+        release.yield()
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while filter.entries != second, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(filter.entries, second)
+        XCTAssertFalse(filter.isFiltering)
+    }
+
+    @MainActor
     func testSlowRegexIsSearchedAgainAfterTheSlowRowExpires() async throws {
         let filter = LogFilter(waitForQueryDebounce: {})
         defer { filter.stop() }

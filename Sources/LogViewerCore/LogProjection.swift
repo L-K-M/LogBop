@@ -110,14 +110,12 @@ public struct LogProjection: Sendable {
         for (index, entry) in source.enumerated() {
             if index.isMultiple(of: 256), isCancelled() { return .cancelled }
             if let literal {
-                guard query.levels.contains(entry.level),
-                      query.matchesLogger(entry.logger) else { continue }
+                guard query.matchesFields(entry) else { continue }
                 if query.matchesSearchText(in: entry, where: literal.contains) {
                     matched.append(entry)
                 }
             } else if let evaluator {
-                guard query.levels.contains(entry.level),
-                      query.matchesLogger(entry.logger) else { continue }
+                guard query.matchesFields(entry) else { continue }
                 switch evaluator.outcome(for: entry, query: query, isCancelled: isCancelled) {
                 case .matched: matched.append(entry)
                 case .notMatched: break

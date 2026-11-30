@@ -20,8 +20,13 @@ struct FileLogView: View {
     @State private var showGoToTime = false
     @State private var goToTimeInput = ""
     @State private var goToTimeMessage: String?
+    @State private var toast: ToastState?
 
     private enum MatchDirection { case next, previous }
+    private struct ToastState: Equatable {
+        let text: String
+        let systemImage: String
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -44,7 +49,8 @@ struct FileLogView: View {
             Divider()
             LogStatusBar(status: session.status, visibleCount: filter.isFiltering ? nil : filter.entries.count,
                          totalCount: session.entries.count, omitsOlderEntries: session.trimmed,
-                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond)
+                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond,
+                         pulse: session.revision)
         }
         .environment(\.logViewerTheme, .memphis)
         .task { await session.read() }
@@ -53,6 +59,12 @@ struct FileLogView: View {
             pendingMatch = nil
             refresh()
         }
+        .onChange(of: viewState.levelPresetRequest) { _, _ in
+            var updated = query
+            updated.levels = viewState.requestedLevelPreset.selection
+            query = updated
+        }
+        .onChange(of: viewState.clearFiltersRequest) { _, _ in resetFilters() }
         .onChange(of: session.findNextRequest) { _, _ in requestMatch(.next) }
         .onChange(of: session.findPreviousRequest) { _, _ in requestMatch(.previous) }
         .onChange(of: session.goToTimeRequest) { _, _ in presentGoToTime() }
@@ -113,6 +125,15 @@ struct FileLogView: View {
                 LiveTailStrip(text: preview)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if let toast {
+                BopToast(text: toast.text, systemImage: toast.systemImage)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: toast)
     }
 
     private var entryList: some View {
@@ -129,6 +150,11 @@ struct FileLogView: View {
                          var updated = query
                          updated.logger = $0
                          updated.loggerIsExact = true
+                         query = updated
+                     }, onFilterThread: {
+                         guard rowsAreCurrent, !$0.isEmpty else { return }
+                         var updated = query
+                         updated.thread = $0
                          query = updated
                      }, onSearch: {
                          guard rowsAreCurrent else { return }
@@ -192,11 +218,41 @@ struct FileLogView: View {
             return
         }
         pendingMatch = nil
-        guard let match = LogMatchNavigation.adjacentID(in: filter.entries, to: selection, forward: direction == .next)
-        else { return }
+        guard let step = LogMatchNavigation.step(in: filter.entries, from: selection, forward: direction == .next) else {
+            NSSound.beep()
+            return
+        }
+        if step.wrapped {
+            showToast(direction == .next ? "Wrapped to first match" : "Wrapped to last match",
+                      systemImage: "arrow.uturn.backward")
+        }
         viewState.setFollow(false, tailID: session.entries.last?.id)
-        selection = match
+        selection = step.id
         focusRequest += 1
+    }
+
+    /// Shows a brief, non-interactive confirmation and speaks it.
+    private func showToast(_ text: String, systemImage: String) {
+        let next = ToastState(text: text, systemImage: systemImage)
+        toast = next
+        AccessibilityNotification.Announcement(text).post()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            if toast == next { toast = nil }
+        }
+    }
+
+    /// "3 of 17" while the selection is a match, otherwise "17 matches".
+    private var matchPositionText: String {
+        let total = filter.entries.count
+        guard !query.text.isEmpty else { return "" }
+        if let selection {
+            let index = LogProjection.lowerBound(filter.entries, id: selection)
+            if index < total, filter.entries[index].id == selection {
+                return "\(index + 1) of \(total)"
+            }
+        }
+        return "\(total) \(total == 1 ? "match" : "matches")"
     }
 
     private var controls: some View {
@@ -219,6 +275,12 @@ struct FileLogView: View {
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.yellow))
                     .help("Case sensitive")
                     .accessibilityLabel("Case sensitive")
+                if !query.text.isEmpty {
+                    Text(matchPositionText)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .help("Match position")
+                }
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
@@ -257,6 +319,27 @@ struct FileLogView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Exact logger filter")
                     .help("Exact logger filter. Click to match part of the logger name.")
+                }
+                if !query.thread.isEmpty {
+                    HStack(spacing: 4) {
+                        Text("Thread:")
+                        Text(query.thread)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 120)
+                        Button {
+                            query.thread = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Clear thread filter")
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(MemphisPalette.yellow.opacity(0.25), in: Capsule())
+                    .help(query.thread)
                 }
                 Spacer()
                 Toggle(isOn: Binding(get: { viewState.follow }, set: {
@@ -335,6 +418,9 @@ struct FileLogView: View {
             let kind = query.loggerIsExact ? "logger" : "logger containing"
             filters.append("\(kind) \(quotedFilter(query.logger))")
         }
+        if !query.thread.isEmpty {
+            filters.append("thread \(quotedFilter(query.thread))")
+        }
         if query.levels.count < LogLevel.allCases.count {
             // The unknown level's chip label is an em dash, which reads as
             // stray punctuation in a sentence. Use the level filter's spoken
@@ -356,6 +442,7 @@ struct FileLogView: View {
         updated.text = ""
         updated.logger = ""
         updated.loggerIsExact = false
+        updated.thread = ""
         updated.levels = Set(LogLevel.allCases)
         query = updated
     }
@@ -396,7 +483,10 @@ struct FileLogView: View {
 
     private func copyContext(_ entry: LogEntry) {
         guard rowsAreCurrent else { return }
-        LogCopyCoordinator.shared.copyContext(around: entry.id, in: session.entries)
+        guard LogCopyCoordinator.shared.copyContext(entry, in: session.entries) != nil else {
+            NSSound.beep()
+            return
+        }
     }
 
     private func copyEntryJSON(_ entry: LogEntry) {
