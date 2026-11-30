@@ -11,6 +11,9 @@ public struct LogEntryList<TailMarker: View>: View {
     let wrap: Bool
     let selectedEntry: LogEntry?
     let diagnostics: LogFollowDiagnostics?
+    let jumpRequest: Int
+    let focusRequest: Int
+    let onUserScrolledAway: (() -> Void)?
     @Binding var selection: LogEntry.ID?
     @Binding var expanded: Set<LogEntry.ID>
     let onCopy: (LogEntry) -> Void
@@ -23,11 +26,13 @@ public struct LogEntryList<TailMarker: View>: View {
 
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
+                jumpRequest: Int = 0, focusRequest: Int = 0,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
                 onCopy: @escaping (LogEntry) -> Void, onKeyboardCopy: ((LogEntry) -> Void)? = nil,
                 onCopyContext: ((LogEntry) -> Void)? = nil, onCopyJSON: ((LogEntry) -> Void)? = nil,
                 onFilterLogger: @escaping (String) -> Void,
-                onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
+                onSearch: @escaping (String) -> Void, onUserScrolledAway: (() -> Void)? = nil,
+                @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
         self.captureID = captureID
         self.highlight = highlight
@@ -35,6 +40,9 @@ public struct LogEntryList<TailMarker: View>: View {
         self.wrap = wrap
         self.selectedEntry = selectedEntry
         self.diagnostics = diagnostics
+        self.jumpRequest = jumpRequest
+        self.focusRequest = focusRequest
+        self.onUserScrolledAway = onUserScrolledAway
         self._selection = selection
         self._expanded = expanded
         self.onCopy = onCopy
@@ -86,12 +94,20 @@ public struct LogEntryList<TailMarker: View>: View {
             .listStyle(.plain)
             .font(.system(.callout, design: .monospaced))
             .onExitCommand { selection = nil }
+            .onChange(of: focusRequest) { _, _ in
+                if let selection { proxy.scrollTo(selection, anchor: .center) }
+            }
+            .onKeyPress(keys: [.upArrow, .pageUp, .home], phases: .down) { _ in
+                if follow, entries.count > 1 { onUserScrolledAway?() }
+                return .ignored
+            }
 
             withCopyCommands(rows)
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
-                                    tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0),
-                                    captureID: captureID) {
+                                    tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0,
+                                                      message: wrap ? tail?.message : nil),
+                                    captureID: captureID, jumpRequest: jumpRequest, onUserScrolledAway: onUserScrolledAway) {
                     if let tail { proxy.scrollTo(tail.id, anchor: .bottom) }
                 }
                 .allowsHitTesting(false)

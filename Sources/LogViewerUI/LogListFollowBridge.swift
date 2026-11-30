@@ -13,6 +13,8 @@ struct LogListFollowBridge: NSViewRepresentable {
     var tailID: Int?
     var tailLayout: TailLayout
     var captureID: UUID
+    var jumpRequest: Int
+    var onUserScrolledAway: (() -> Void)?
     var fallback: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -28,8 +30,9 @@ struct LogListFollowBridge: NSViewRepresentable {
         context.coordinator.configure(marker: marker,
                                       configuration: .init(diagnostics: diagnostics,
                                                            enabled: enabled, count: expectedCount,
-                                                           tailID: tailID, tailLayout: tailLayout, captureID: captureID),
-                                      fallback: fallback)
+                                                           tailID: tailID, tailLayout: tailLayout, captureID: captureID,
+                                                           jumpRequest: jumpRequest),
+                                      fallback: fallback, onUserScrolledAway: onUserScrolledAway)
     }
 
     static func dismantleNSView(_ marker: MarkerView, coordinator: Coordinator) {
@@ -59,6 +62,7 @@ struct LogListFollowBridge: NSViewRepresentable {
         var wrap: Bool
         var expanded: Bool
         var detailsCount: Int
+        var message: String? = nil
     }
 
     struct Configuration: Equatable {
@@ -68,11 +72,13 @@ struct LogListFollowBridge: NSViewRepresentable {
         var tailID: Int?
         var tailLayout: TailLayout
         var captureID: UUID
+        var jumpRequest: Int = 0
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.diagnostics?.interval == rhs.diagnostics?.interval && lhs.enabled == rhs.enabled
                 && lhs.count == rhs.count && lhs.tailID == rhs.tailID
                 && lhs.tailLayout == rhs.tailLayout && lhs.captureID == rhs.captureID
+                && lhs.jumpRequest == rhs.jumpRequest
         }
 
         var needsFollow: Bool { enabled && count > 0 && tailID != nil }
@@ -83,6 +89,9 @@ struct LogListFollowBridge: NSViewRepresentable {
         private weak var marker: MarkerView?
         private weak var table: NSTableView?
         private weak var observedWindow: NSWindow?
+        private weak var observedScrollView: NSScrollView?
+        private var lastScrollProgress: CGFloat?
+        private var onUserScrolledAway: (() -> Void)?
         private var configuration: Configuration?
         private var fallback: (() -> Void)?
         private var generation = UUID()
@@ -96,9 +105,11 @@ struct LogListFollowBridge: NSViewRepresentable {
 
         deinit { NotificationCenter.default.removeObserver(self) }
 
-        func configure(marker: MarkerView, configuration: Configuration, fallback: @escaping () -> Void) {
+        func configure(marker: MarkerView, configuration: Configuration, fallback: @escaping () -> Void,
+                       onUserScrolledAway: (() -> Void)? = nil) {
             self.marker = marker
             self.fallback = fallback
+            self.onUserScrolledAway = onUserScrolledAway
             isStopped = false
             observeWindow(marker.window)
             let changed = self.configuration != configuration
@@ -114,6 +125,7 @@ struct LogListFollowBridge: NSViewRepresentable {
         func attachmentChanged(_ marker: MarkerView) {
             self.marker = marker
             table = nil
+            observeScrollView(nil)
             cancelPending(reason: .attachmentChanged)
             completed = false
             observeWindow(marker.window)
@@ -136,10 +148,45 @@ struct LogListFollowBridge: NSViewRepresentable {
             cancelPending(reason: .stopped)
             NotificationCenter.default.removeObserver(self)
             observedWindow = nil
+            observedScrollView = nil
+            lastScrollProgress = nil
+            onUserScrolledAway = nil
             marker = nil
             table = nil
             configuration = nil
             fallback = nil
+        }
+
+        private func observeScrollView(_ scrollView: NSScrollView?) {
+            guard observedScrollView !== scrollView else { return }
+            let center = NotificationCenter.default
+            if let observedScrollView {
+                center.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: observedScrollView)
+            }
+            observedScrollView = scrollView
+            lastScrollProgress = nil
+            if let scrollView {
+                center.addObserver(self, selector: #selector(userDidScroll(_:)),
+                                   name: NSScrollView.didLiveScrollNotification, object: scrollView)
+            }
+        }
+
+        @objc private func userDidScroll(_ notification: Notification) {
+            guard let marker, let table, let configuration, configuration.needsFollow,
+                  Self.matches(table, marker: marker, count: configuration.count) else { return }
+            let next = Self.scrollProgress(of: table)
+            let intent = FollowScrollPolicy(previousProgress: lastScrollProgress, progress: next)
+            lastScrollProgress = next
+            guard intent.didScrollUp, !LogListFollowBridge.isAtBottom(table, expectedCount: configuration.count),
+                  let onUserScrolledAway else { return }
+            cancelPending(reason: .configurationChanged)
+            completed = true
+            onUserScrolledAway()
+        }
+
+        private static func scrollProgress(of table: NSTableView) -> CGFloat {
+            let visible = table.visibleRect
+            return table.isFlipped ? visible.minY : -visible.maxY
         }
 
         private func cancelPending(reason: LogFollowDiagnostics.Reason) {
@@ -195,9 +242,11 @@ struct LogListFollowBridge: NSViewRepresentable {
                 table = candidate
             }
             if let candidate {
+                observeScrollView(candidate.enclosingScrollView)
                 completed = true
                 configuration.diagnostics?.report(.nativeStarted(attempt))
                 candidate.scrollRowToVisible(configuration.count - 1)
+                lastScrollProgress = Self.scrollProgress(of: candidate)
                 configuration.diagnostics?.report(.followed(attempt))
                 configuration.diagnostics?.report(.diagnostic(.nativeFollowGeometry, count: configuration.count,
                     geometry: { Self.cachedGeometry(of: candidate, expectedCount: configuration.count) }))
@@ -261,6 +310,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             // estimate used by the first scroll. Correct only its last pixel
             // after layout, including when that row is taller than the viewport.
             LogListFollowBridge.alignLastRowBottom(table, expectedCount: configuration.count)
+            lastScrollProgress = Self.scrollProgress(of: table)
             configuration.diagnostics?.report(.bottomCorrected(pass))
             configuration.diagnostics?.report(.diagnostic(.correctionGeometry, count: configuration.count, pass: pass,
                 geometry: { Self.cachedGeometry(of: table, expectedCount: configuration.count) }))
@@ -380,6 +430,15 @@ struct LogListFollowBridge: NSViewRepresentable {
         let edge = table.isFlipped ? row.maxY - 1 : row.minY
         let pixel = NSRect(x: max(row.minX, min(visible.minX, row.maxX - 1)), y: edge, width: 1, height: 1)
         if !visible.contains(pixel) { _ = table.scrollToVisible(pixel) }
+    }
+
+    static func isAtBottom(_ table: NSTableView, expectedCount: Int) -> Bool {
+        guard expectedCount > 0, table.numberOfRows == expectedCount else { return true }
+        guard let row = table.rowView(atRow: expectedCount - 1, makeIfNecessary: false) else { return false }
+        let visible = table.visibleRect
+        guard row.frame.height >= 1, !visible.isEmpty else { return true }
+        let edge = table.isFlipped ? row.frame.maxY - 1 : row.frame.minY
+        return edge >= visible.minY && edge < visible.maxY
     }
 
     private static func sameRectangle(_ first: NSRect, _ second: NSRect) -> Bool {

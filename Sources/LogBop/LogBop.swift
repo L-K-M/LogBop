@@ -113,8 +113,41 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.session.findRequest += 1
     }
 
+    @objc private func findNext(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.findNextRequest += 1
+    }
+
+    @objc private func findPrevious(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.session.findPreviousRequest += 1
+    }
+
+    @objc private func toggleFollow(_ sender: Any?) {
+        guard let window = NSApp.keyWindow as? LogWindow else { return }
+        window.viewState.setFollow(!window.viewState.follow, tailID: window.session.entries.last?.id)
+    }
+
+    @objc private func toggleWrap(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.wrap.toggle()
+    }
+
+    @objc private func jumpToLatest(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.jumpToLatest()
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(find(_:)) || NSApp.keyWindow is LogWindow
+        let window = NSApp.keyWindow as? LogWindow
+        switch menuItem.action {
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)):
+            return window != nil
+        case #selector(toggleFollow(_:)):
+            menuItem.state = window?.viewState.follow == true ? .on : .off
+            return window != nil
+        case #selector(toggleWrap(_:)):
+            menuItem.state = window?.viewState.wrap == true ? .on : .off
+            return window != nil
+        default:
+            return true
+        }
     }
 
     private func showLog(_ url: URL) {
@@ -241,7 +274,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
+        let findMenu = submenu("Find", in: edit)
+        findMenu.addItem(withTitle: "Find…", action: #selector(find(_:)), keyEquivalent: "f").target = self
+        findMenu.addItem(withTitle: "Find Next", action: #selector(findNext(_:)), keyEquivalent: "g").target = self
+        let previous = findMenu.addItem(withTitle: "Find Previous", action: #selector(findPrevious(_:)), keyEquivalent: "g")
+        previous.keyEquivalentModifierMask = [.command, .shift]
+        previous.target = self
+
+        let view = submenu("View", in: bar)
+        let follow = view.addItem(withTitle: "Follow New Entries", action: #selector(toggleFollow(_:)), keyEquivalent: "f")
+        follow.keyEquivalentModifierMask = [.command, .shift]
+        follow.target = self
+        let wrap = view.addItem(withTitle: "Wrap Long Lines", action: #selector(toggleWrap(_:)), keyEquivalent: "w")
+        wrap.keyEquivalentModifierMask = [.command, .shift]
+        wrap.target = self
+        view.addItem(.separator())
+        let arrow = UnicodeScalar(NSDownArrowFunctionKey).map(String.init) ?? ""
+        view.addItem(withTitle: "Jump to Latest", action: #selector(jumpToLatest(_:)), keyEquivalent: arrow).target = self
 
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -271,6 +320,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 @MainActor
 private final class LogWindow: NSWindow {
     let session: FileLogSession
+    let viewState = LogViewState()
 
     init(url: URL) {
         session = FileLogSession(url: url)
@@ -282,7 +332,7 @@ private final class LogWindow: NSWindow {
         isReleasedWhenClosed = false
         registerForDraggedTypes([.fileURL])
         contentMinSize = NSSize(width: 655, height: 370)
-        contentView = NSHostingView(rootView: FileLogView(session: session))
+        contentView = NSHostingView(rootView: FileLogView(session: session, viewState: viewState))
     }
 
     func restoreOrPlace(cascadingFrom point: NSPoint?) -> NSPoint {

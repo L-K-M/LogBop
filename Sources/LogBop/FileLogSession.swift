@@ -58,6 +58,8 @@ final class FileLogSession {
     private(set) var fileSize: UInt64?
     private(set) var entriesPerSecond = 0.0
     var findRequest = 0
+    var findNextRequest = 0
+    var findPreviousRequest = 0
 
     private let publicationInterval: Duration
     private let pollInterval: Duration
