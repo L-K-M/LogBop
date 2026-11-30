@@ -1,3 +1,4 @@
+import AppKit
 import LogViewerCore
 import SwiftUI
 
@@ -13,6 +14,9 @@ public struct LogEntryList<TailMarker: View>: View {
     @Binding var selection: LogEntry.ID?
     @Binding var expanded: Set<LogEntry.ID>
     let onCopy: (LogEntry) -> Void
+    let onKeyboardCopy: ((LogEntry) -> Void)?
+    let onCopyContext: ((LogEntry) -> Void)?
+    let onCopyJSON: ((LogEntry) -> Void)?
     let onFilterLogger: (String) -> Void
     let onSearch: (String) -> Void
     let tailMarker: () -> TailMarker
@@ -20,7 +24,9 @@ public struct LogEntryList<TailMarker: View>: View {
     public init(entries: [LogEntry], captureID: UUID, highlight: NSRegularExpression?,
                 follow: Bool, wrap: Bool, selectedEntry: LogEntry?, diagnostics: LogFollowDiagnostics? = nil,
                 selection: Binding<LogEntry.ID?>, expanded: Binding<Set<LogEntry.ID>>,
-                onCopy: @escaping (LogEntry) -> Void, onFilterLogger: @escaping (String) -> Void,
+                onCopy: @escaping (LogEntry) -> Void, onKeyboardCopy: ((LogEntry) -> Void)? = nil,
+                onCopyContext: ((LogEntry) -> Void)? = nil, onCopyJSON: ((LogEntry) -> Void)? = nil,
+                onFilterLogger: @escaping (String) -> Void,
                 onSearch: @escaping (String) -> Void, @ViewBuilder tailMarker: @escaping () -> TailMarker) {
         self.entries = entries
         self.captureID = captureID
@@ -32,6 +38,9 @@ public struct LogEntryList<TailMarker: View>: View {
         self._selection = selection
         self._expanded = expanded
         self.onCopy = onCopy
+        self.onKeyboardCopy = onKeyboardCopy
+        self.onCopyContext = onCopyContext
+        self.onCopyJSON = onCopyJSON
         self.onFilterLogger = onFilterLogger
         self.onSearch = onSearch
         self.tailMarker = tailMarker
@@ -49,6 +58,12 @@ public struct LogEntryList<TailMarker: View>: View {
 
     @ViewBuilder private func contextMenu(for entry: LogEntry) -> some View {
         Button("Copy Entry") { onCopy(entry) }
+        if let onCopyContext {
+            Button("Copy Surrounding Entries") { onCopyContext(entry) }
+        }
+        if let onCopyJSON, entry.isStructured {
+            Button("Copy as JSON") { onCopyJSON(entry) }
+        }
         if !entry.logger.isEmpty {
             Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
         }
@@ -59,7 +74,7 @@ public struct LogEntryList<TailMarker: View>: View {
         let tail = entries.last
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
-            List(entries, selection: $selection) { entry in
+            let rows = List(entries, selection: $selection) { entry in
                 LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
                            loggerWidth: loggerWidth,
                            toggle: { toggleExpanded(entry.id) }, menu: { contextMenu(for: entry) })
@@ -71,10 +86,8 @@ public struct LogEntryList<TailMarker: View>: View {
             .listStyle(.plain)
             .font(.system(.callout, design: .monospaced))
             .onExitCommand { selection = nil }
-            .onCopyCommand {
-                guard let selectedEntry else { return [] }
-                return [NSItemProvider(object: selectedEntry.fullText as NSString)]
-            }
+
+            withCopyCommands(rows)
             .background {
                 LogListFollowBridge(diagnostics: diagnostics, enabled: follow, expectedCount: entries.count, tailID: tail?.id,
                                     tailLayout: .init(wrap: wrap, expanded: tailExpanded, detailsCount: tail?.details.count ?? 0),
@@ -86,6 +99,20 @@ public struct LogEntryList<TailMarker: View>: View {
             }
         }
     }
+    @ViewBuilder
+    private func withCopyCommands<Content: View>(_ content: Content) -> some View {
+        if let onKeyboardCopy {
+            content.onCommand(#selector(NSText.copy(_:))) {
+                if let selectedEntry { onKeyboardCopy(selectedEntry) }
+            }
+        } else {
+            content.onCopyCommand {
+                guard let selectedEntry else { return [] }
+                return [NSItemProvider(object: selectedEntry.fullText as NSString)]
+            }
+        }
+    }
+
 }
 
 private struct LogListRow<Menu: View>: View {
@@ -99,6 +126,9 @@ private struct LogListRow<Menu: View>: View {
 
     var body: some View {
         LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth, toggle: toggle)
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if entry.hasStackTrace { toggle() }
+            })
             .contextMenu(menuItems: menu)
     }
 }

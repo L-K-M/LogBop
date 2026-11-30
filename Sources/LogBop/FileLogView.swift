@@ -24,7 +24,7 @@ struct FileLogView: View {
                     .layoutPriority(1)
                 if let entry = selectedEntry {
                     LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
-                        Button("Copy Entry") { copy(entry.fullText) }
+                        Button("Copy Entry") { copyEntry(entry) }
                     }
                     .frame(minHeight: 88, idealHeight: 170, maxHeight: .infinity)
                     .background(MemphisPalette.panel(colorScheme))
@@ -56,10 +56,9 @@ struct FileLogView: View {
     private var entryList: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                      follow: follow && rowsAreCurrent, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                     expanded: $expanded, onCopy: {
-                         guard rowsAreCurrent else { return }
-                         copy($0.fullText)
-                     },
+                     expanded: $expanded, onCopy: copyEntry, onKeyboardCopy: copyEntry,
+                     onCopyContext: rowsAreCurrent ? copyContext : nil,
+                     onCopyJSON: rowsAreCurrent ? copyEntryJSON : nil,
                      onFilterLogger: {
                          guard rowsAreCurrent, !$0.isEmpty else { return }
                          var updated = query
@@ -106,7 +105,7 @@ struct FileLogView: View {
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
-                        copy(filter.entries.map(\.fullText).joined(separator: "\n"))
+                        LogCopyCoordinator.shared.copyEntries(filter.entries)
                     }
                         .disabled(!canExport)
                     Button("Save Visible Entries…", action: save)
@@ -297,10 +296,19 @@ struct FileLogView: View {
         filter.update(entries, revision: session.revision, captureID: session.captureID, query: query)
     }
 
-    private func copy(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+    private func copyEntry(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copy { entry.fullText }
+    }
+
+    private func copyContext(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copyContext(around: entry.id, in: session.entries)
+    }
+
+    private func copyEntryJSON(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copy { try? entry.jsonString() }
     }
 
     private var rowsAreCurrent: Bool { filter.isApplied(query, captureID: session.captureID) }
@@ -316,7 +324,7 @@ struct FileLogView: View {
         guard let window = NSApp.keyWindow else { return }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let destination = panel.url else { return }
-            Task {
+            Task { @MainActor in
                 do {
                     try await Task.detached(priority: .userInitiated) {
                         let identityKey: Set<URLResourceKey> = [.fileResourceIdentifierKey]
