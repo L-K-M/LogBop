@@ -506,6 +506,8 @@ public struct LogQuery: Equatable, Sendable {
     public var levels: Set<LogLevel> = Set(LogLevel.allCases)
     public var logger = ""
     public var loggerIsExact = false
+    /// An exact structured thread name, such as an AEM request thread.
+    public var thread = ""
     public var includeDetails = true
 
     public init(text: String = "", isRegex: Bool = false, levels: Set<LogLevel> = Set(LogLevel.allCases), logger: String = "") {
@@ -515,7 +517,9 @@ public struct LogQuery: Equatable, Sendable {
         self.logger = logger
     }
 
-    public var isEmpty: Bool { text.isEmpty && logger.isEmpty && levels.count == LogLevel.allCases.count }
+    public var isEmpty: Bool {
+        text.isEmpty && logger.isEmpty && thread.isEmpty && levels.count == LogLevel.allCases.count
+    }
 
     private let regexCache = LogRegexCache()
 
@@ -540,7 +544,7 @@ public struct LogQuery: Equatable, Sendable {
     public static func == (lhs: LogQuery, rhs: LogQuery) -> Bool {
         lhs.text == rhs.text && lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
             && lhs.levels == rhs.levels && lhs.logger == rhs.logger && lhs.loggerIsExact == rhs.loggerIsExact
-            && lhs.includeDetails == rhs.includeDetails
+            && lhs.thread == rhs.thread && lhs.includeDetails == rhs.includeDetails
     }
 
     public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
@@ -552,8 +556,7 @@ public struct LogQuery: Equatable, Sendable {
     /// pattern that backtracks badly can block the caller for minutes.
     /// `LogProjection` gives each line it searches a time budget instead.
     public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
-        if !levels.contains(entry.level) { return false }
-        if !matchesLogger(entry.logger) { return false }
+        guard matchesFields(entry) else { return false }
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
@@ -578,5 +581,14 @@ public struct LogQuery: Equatable, Sendable {
     /// `IndexService` from the filter "index".
     func matchesLogger(_ name: String) -> Bool {
         logger.isEmpty || (loggerIsExact ? name == logger : name.range(of: logger, options: .caseInsensitive) != nil)
+    }
+
+    /// The level, logger and thread filters, shared by `matches` and both
+    /// projection branches so no path checks a different set of fields.
+    func matchesFields(_ entry: LogEntry) -> Bool {
+        guard levels.contains(entry.level) else { return false }
+        guard matchesLogger(entry.logger) else { return false }
+        guard thread.isEmpty || entry.thread == thread else { return false }
+        return true
     }
 }

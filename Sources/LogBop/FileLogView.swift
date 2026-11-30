@@ -89,6 +89,11 @@ struct FileLogView: View {
                          updated.logger = $0
                          updated.loggerIsExact = true
                          query = updated
+                     }, onFilterThread: {
+                         guard rowsAreCurrent, !$0.isEmpty else { return }
+                         var updated = query
+                         updated.thread = $0
+                         query = updated
                      }, onSearch: {
                          guard rowsAreCurrent else { return }
                          var updated = query
@@ -217,6 +222,27 @@ struct FileLogView: View {
                     .accessibilityLabel("Exact logger filter")
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
+                if !query.thread.isEmpty {
+                    HStack(spacing: 4) {
+                        Text("Thread:")
+                        Text(query.thread)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: 120)
+                        Button {
+                            query.thread = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Clear thread filter")
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(MemphisPalette.yellow.opacity(0.25), in: Capsule())
+                    .help(query.thread)
+                }
                 Spacer()
                 Toggle(isOn: Binding(get: { viewState.follow }, set: {
                     viewState.setFollow($0, tailID: session.entries.last?.id)
@@ -294,6 +320,9 @@ struct FileLogView: View {
             let kind = query.loggerIsExact ? "logger" : "logger containing"
             filters.append("\(kind) \(quotedFilter(query.logger))")
         }
+        if !query.thread.isEmpty {
+            filters.append("thread \(quotedFilter(query.thread))")
+        }
         if query.levels.count < LogLevel.allCases.count {
             // The unknown level's chip label is an em dash, which reads as
             // stray punctuation in a sentence. Use the level filter's spoken
@@ -315,6 +344,7 @@ struct FileLogView: View {
         updated.text = ""
         updated.logger = ""
         updated.loggerIsExact = false
+        updated.thread = ""
         updated.levels = Set(LogLevel.allCases)
         query = updated
     }
@@ -355,7 +385,10 @@ struct FileLogView: View {
 
     private func copyContext(_ entry: LogEntry) {
         guard rowsAreCurrent else { return }
-        LogCopyCoordinator.shared.copyContext(around: entry.id, in: session.entries)
+        guard LogCopyCoordinator.shared.copyContext(entry, in: session.entries) != nil else {
+            NSSound.beep()
+            return
+        }
     }
 
     private func copyEntryJSON(_ entry: LogEntry) {
