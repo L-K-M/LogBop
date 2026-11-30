@@ -7,11 +7,11 @@ public enum LogLevel: Int, CaseIterable, Comparable, Sendable, Codable {
 
     public init(token: Substring) {
         switch token.uppercased() {
-        case "TRACE": self = .trace
-        case "DEBUG": self = .debug
-        case "INFO": self = .info
-        case "WARN", "WARNING": self = .warn
-        case "ERROR", "FATAL", "SEVERE": self = .error
+        case "TRACE", "VERBOSE", "FINEST": self = .trace
+        case "DEBUG", "DBG", "FINE", "FINER", "CONFIG": self = .debug
+        case "INFO", "INF", "NOTICE": self = .info
+        case "WARN", "WARNING", "WRN": self = .warn
+        case "ERROR", "ERR", "FATAL", "SEVERE", "CRIT", "CRITICAL", "ALERT", "EMERG": self = .error
         default: self = .unknown
         }
     }
@@ -340,13 +340,27 @@ public struct LogAccumulator: Sendable {
     }
 
     static func guessLevel(_ line: String) -> LogLevel {
-        if line.contains("ERROR") || line.contains("Exception") || line.hasPrefix("Error") { return .error }
-        if line.contains("WARN") { return .warn }
-        return .unknown
+        // `.aem` captures do not call `prefixedLevel`, so a plain line such as
+        // "ERROR: boom" still needs a level there.
+        let prefixed = prefixedLevel(line)
+        if prefixed != .unknown { return prefixed }
+        guard let match = exceptionPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+              let range = Range(match.range(at: 1), in: line) else { return .unknown }
+        let simpleName = line[range].split(separator: ".").last ?? ""
+        let folded = simpleName.lowercased()
+        return folded.hasSuffix("exception") || folded.hasSuffix("error") || folded.hasSuffix("throwable") ? .error : .unknown
     }
 
+    /// A level token at the start of a line, optionally after a date/time prefix.
+    /// Matching is case-insensitive and requires a word boundary so prose such as
+    /// "informational" or "warningous" is not classified.
     private static let levelPrefix = try! NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE)\b"#)
+        pattern: #"^(?:(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE|ERR|WRN|DBG|INF|NOTICE|CRIT(?:ICAL)?|ALERT|EMERG|FINE(?:ST|R)?|CONFIG|VERBOSE)\b"#,
+        options: [.caseInsensitive])
+
+    /// A dotted Java-style class name at the start of a line.
+    private static let exceptionPrefix = try! NSRegularExpression(
+        pattern: #"^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)"#)
 
     private static func prefixedLevel(_ line: String) -> LogLevel {
         guard let match = levelPrefix.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
@@ -356,9 +370,15 @@ public struct LogAccumulator: Sendable {
 
     private static func isContinuation(_ line: String) -> Bool {
         let text = LogEntry.traceText(line)
+        let indented = text.startIndex != line.startIndex
+        let clause = text.split(separator: ":", maxSplits: 1).first
+        let isExceptionClause = clause?.hasSuffix("Exception") == true
         return text.hasPrefix("Caused by: ") || text.hasPrefix("Suppressed: ")
-            || LogEntry.isTraceFrame(line) || (text.startIndex != line.startIndex && text.hasPrefix("... "))
-            || (text.split(separator: ":", maxSplits: 1).first?.hasSuffix("Exception") == true)
+            || LogEntry.isTraceFrame(line) || (indented && text.hasPrefix("... "))
+            // An unindented exception clause belongs to the previous entry only
+            // when it is a fully qualified class name; `MyException: boom` is a
+            // standalone entry, not a continuation.
+            || (isExceptionClause && (indented || clause?.contains(".") == true))
     }
 }
 
