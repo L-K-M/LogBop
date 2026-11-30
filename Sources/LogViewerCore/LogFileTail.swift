@@ -91,6 +91,20 @@ public final class LogFileTail {
 
         if let file = state.file, let identity = state.identity {
             if Identity(pathInfo) != identity {
+                // A temp-plus-rename rewrite (`rsync`, `sed -i`, an editor's
+                // safe save) usually contains every byte already read plus new
+                // ones. When it provably continues the stream, adopt it at the
+                // previous offset instead of replaying the old prefix into
+                // history.
+                if let adopted = tryAdoptingAppendOnlyRewrite() {
+                    do {
+                        try read(adopted, into: &update)
+                        return update
+                    } catch {
+                    try? adopted.close()
+                        throw error
+                    }
+                }
                 // Drain the renamed descriptor before letting bytes from its
                 // replacement enter the parser.
                 try read(file, into: &update)
@@ -111,6 +125,37 @@ public final class LogFileTail {
         }
         if let file = state.file { try read(file, into: &update) }
         return update
+    }
+
+    /// Adopts a replacement inode that continues the current stream.
+    ///
+    /// The new regular file must be at least as long as the published offset,
+    /// reproduce the anchor bytes immediately before it, and leave no partial
+    /// line pending: only then is every byte after `offset` known to be new.
+    /// Returns the adopted handle, or nil when the replacement is a rotation,
+    /// truncation or an unreadable transient state.
+    private func tryAdoptingAppendOnlyRewrite() -> FileHandle? {
+        guard !state.anchor.isEmpty, state.fragment.isEmpty,
+              !state.skipLeadingFragment, !state.checkingForBOM else { return nil }
+        // O_NONBLOCK also keeps a substituted special file from blocking open().
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0,
+              info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              UInt64(info.st_size) >= state.offset else { return nil }
+        do {
+            try handle.seek(toOffset: state.offset - UInt64(state.anchor.count))
+            guard try handle.read(upToCount: state.anchor.count) == state.anchor else { return nil }
+        } catch {
+            return nil
+        }
+        state = State(file: handle, identity: Identity(info), offset: state.offset,
+                      anchor: state.anchor, fragment: state.fragment,
+                      skipLeadingFragment: state.skipLeadingFragment,
+                      checkingForBOM: state.checkingForBOM)
+        return handle
     }
 
     private func connect(_ update: inout Update) throws {

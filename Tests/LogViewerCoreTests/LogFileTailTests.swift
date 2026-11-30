@@ -153,6 +153,44 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testAppendOnlyRewriteIsAdoptedAtThePreviousOffset() throws {
+        try withFile { url in
+            try write("a\nb\n", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().lines, ["a", "b"])
+
+            // The rsync / temp-plus-rename / editor-safe-save pattern: a new
+            // inode that contains everything already read plus new bytes.
+            let temporary = url.deletingLastPathComponent().appendingPathComponent("current.log.tmp")
+            try write("a\nb\nc\n", to: temporary)
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.moveItem(at: temporary, to: url)
+
+            let update = try tail.poll()
+            XCTAssertFalse(update.startsNewFile)
+            XCTAssertNil(update.previousFragment)
+            XCTAssertEqual(update.lines, ["c"])
+            XCTAssertTrue(update.atEnd)
+        }
+    }
+
+    func testRewriteThatChangesThePrefixStillStartsANewFile() throws {
+        try withFile { url in
+            try write("a\nb\n", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().lines, ["a", "b"])
+
+            let temporary = url.deletingLastPathComponent().appendingPathComponent("current.log.tmp")
+            try write("x\ny\nz\n", to: temporary)
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.moveItem(at: temporary, to: url)
+
+            let update = try tail.poll()
+            XCTAssertTrue(update.startsNewFile)
+            XCTAssertEqual(update.lines, ["x", "y", "z"])
+        }
+    }
+
     func testLiveReplacementStartsAtFirstByteEvenWithTightHistoryLimits() throws {
         for rename in [true, false] {
             try withFile { url in
