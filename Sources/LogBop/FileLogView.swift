@@ -215,15 +215,11 @@ struct FileLogView: View {
 
     @ViewBuilder private var emptyState: some View {
         if !query.isValid {
-            ContentUnavailableView {
-                Label(regexError, systemImage: "exclamationmark.magnifyingglass")
-            } description: {
-                Text(query.isComplex ? "Simplify the pattern or switch to literal search." : "Edit the pattern to continue.")
-            } actions: {
-                Button("Reset Filters", action: resetFilters)
-            }
+            patternProblem(regexError, hint: query.isComplex ? Self.simplifyPatternHint : "Edit the pattern to continue.")
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
+        } else if filter.isRegexTooSlow {
+            patternProblem("Regular expression is too slow for this log", hint: Self.simplifyPatternHint)
         } else if !session.entries.isEmpty {
             ContentUnavailableView {
                 Label("No matching entries", systemImage: "line.3.horizontal.decrease.circle")
@@ -248,6 +244,18 @@ struct FileLogView: View {
             }
         }
     }
+
+    private func patternProblem(_ title: String, hint: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.magnifyingglass")
+        } description: {
+            Text(hint)
+        } actions: {
+            Button("Reset Filters", action: resetFilters)
+        }
+    }
+
+    private static let simplifyPatternHint = "Simplify the pattern or switch to literal search."
 
     private var regexError: String {
         query.isComplex ? "Regular expression is too complex" : "Invalid regular expression"
