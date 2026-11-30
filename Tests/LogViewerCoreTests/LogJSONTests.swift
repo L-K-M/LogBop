@@ -20,6 +20,12 @@ final class LogJSONTests: XCTestCase {
         XCTAssertNotNil(LogJSON.prettyPrinted("  {\"a\":1} \n"))
     }
 
+    func testLeavesSlashesUnescaped() throws {
+        let pretty = try XCTUnwrap(LogJSON.prettyPrinted(#"{"url":"https://example.com/a/b"}"#))
+        XCTAssertTrue(pretty.contains("https://example.com/a/b"), pretty)
+        XCTAssertFalse(pretty.contains(#"\/"#), pretty)
+    }
+
     func testRejectsPlainTextAndMalformedJSON() {
         XCTAssertNil(LogJSON.prettyPrinted("not json"))
         XCTAssertNil(LogJSON.prettyPrinted("{broken"))
