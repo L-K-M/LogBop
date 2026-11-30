@@ -2,14 +2,14 @@
 
 This is the consolidated design and engineering backlog for future LogBop work. Pick open work here, preserve the stated constraints, and verify the proposed behavior before changing it. Entries record severity, effort (S: a focused few hours; M: about a day; L: several days or a design decision), location, problem, impact, proposal, verification and risks; estimates for older-only entries are planning judgments. “Plausible” marks claims that still need confirmation.
 
-File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #103 on 2026-11-30; further implementations are listed under open pull requests. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
+File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #103 on 2026-11-30. Additional review-backed PRs (#98, #99, #101, #102, #104, #105, #106, #107, #108) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
 
 ## Shovel-ready next steps
 
 - **PERF-02 Coalesce publication and filter refresh** · medium · S: removes a stale O(n) pass with a concrete ordering check.
 - **PERF-01 Isolate status and preview observations** · high · S (first slice): its first S-sized extraction avoids unrelated list passes and supplies counters.
 - **PERF-03 Stop geometry changes rebuilding the list** · medium · S: a contained change with a zero-row-rebuild acceptance test.
-- **PERF-06 Bound wrapped-message measurement to five lines** · low · S: small change with an exact overflow equivalence and a benchmark gate.
+- **UX-17 Keep displayed rows usable while a query is pending** · low · S: distinguish reading stale rows from acting on them.
 - **BUG-17 Close regex guard gaps and measure cheaper deadlines** · medium · M: completes protection and addresses the measured 1.3 to 3 times scan cost.
 - **BUG-18 Accept bounded ordinary regex groups** · medium · M: IPv4 acceptance is concrete; sequence guard edits after BUG-17.
 - **UX-02 Exclude noisy loggers and invert text matching** · high · M: high-impact filtering with Core-first deterministic tests.
@@ -21,7 +21,6 @@ File:line references and review observations refer to commit `683f119` and may d
 - **VIS-05 Adapt ANSI foregrounds and explicit pairs** · medium · S: restores readability with exact RGB checks.
 - **VIS-10 Scale the inspector with row text** · medium · S (first slice): first S-sized change fixes a direct reading preference failure.
 - **LIB-03 Correct flush completion guidance** · low · S: small documentation fix prevents split traces in hosts.
-- **BUG-13 Adopt append-only atomic rewrites** · low · S: deterministic exactly-once fix that also unblocks BUG-14.
 - **BUG-25 Back off and explain permanent read failures** · medium · M: bounded retries and a retry action, keeping `waitingForFile` separate.
 - **BUG-26 Splice formatted JSON without duplicating the message** · low · S: a raw header that differs from the parsed message currently shows both.
 - **VIS-18 Add optional metadata and status text tokens** · low · S: the remaining VIS-04 scope for secondary metadata.
@@ -30,8 +29,58 @@ File:line references and review observations refer to commit `683f119` and may d
 - **UX-09 Disambiguate log names and show welcome recents** · medium · M: pure display-name logic can ship before the larger welcome change.
 - **VIS-12 Make the meter react at normal rates** · low · S: small measured mapping and light-mode contrast improvements.
 - **FUN-03 Track last arrival, quiet and bursts** · medium · M: testable clock-based logic supplies shared arrival counts.
-- **UX-17 Clear Recent Searches has no action** · low · S: verify and wire or remove the dead menu item.
-- **UX-18 Keep the list readable while a filter is pending** · low · S: disable stale actions, not scrolling.
+- **UX-19 Clear Recent Searches has no action** · low · S: verify and wire or remove the dead menu item.
+
+## Open implementation PRs
+
+Review-backed branches that are not merged yet. CI is green for each; the GLM reviewer is currently skipped repository-wide because `ZAI_API_KEY` is unset, so there are no reviewer findings to answer. Do not start the same work elsewhere.
+
+### PERF-06 Bound wrapped-message measurement to five lines
+
+- **Pull request:** #99 · branch `mc/wrapped-five-line-measure`
+- **Implemented scope:** `LogWrappedMessage` measures overflow with a hidden copy clipped at five lines instead of an unlimited-height layout of the whole message. Four versus five lines decides truncation exactly; a shorter message clips to its full height and a longer one is taller than the four-line copy.
+- **Verification:** new `testExpansionStillOfferedWhenTheMessageExceedsTheMeasuringClip` plus the existing rendered-overflow cases; full suite green on macOS, Linux and Swift 5.9.
+- **Remaining:** none known; benchmark the row pass if a gate is wanted.
+
+### FUN-06 Text size returns exactly to 100%
+
+- **Pull request:** #102 · branch `mc/text-size-step-lattice`
+- **Implemented scope:** `LogViewState` stores an integer step in `-3...5` and derives `textScale` as `pow(1.15, step)` clamped to 0.7...2. Step 0 is exactly 1, so leaving a bound and returning lands exactly on 100%; `isActualTextSize` no longer needs a tolerance.
+- **Verification:** `testLeavingABoundReturnsExactlyToTheActualTextSize` fails on main with 0.99435; all existing bound/round-trip/command-state tests stay green.
+- **Remaining:** FUN-06's larger pinch gesture, haptics and visible percentage capsule are still open and should build on this lattice.
+
+### LIB-02 Edits to parsed `LogEntry` fields win
+
+- **Pull requests:** #105 (branch `mc/parsed-field-edits-win`), #104 (branch `codex/entry-edit-fidelity`)
+- **Implemented scope:** assigning a parsed field clears the captured raw header; assigning a new `level` also clears the logged severity token. Unchanged assignments are no-ops, so untouched entries keep byte-exact headers. `levelToken` becomes `public private(set)`.
+- **Verification:** three `LogEntryFidelityTests` cases cover an edited message leaving no secret in `fullText`/search/`headerLine`, rebuilt header fields and `*WARN*`, and unchanged assignments preserving a non-canonical raw header.
+- **Remaining:** value semantics after edits are documented on the property; `jsonString()` already used parsed fields.
+
+### BUG-12 Bare level aliases need capitals or a delimiter
+
+- **Pull requests:** #106 (branch `mc/level-alias-prose`), #98 (branch `codex/level-alias-prose`)
+- **Implemented scope:** a weak English-word alias (`CRITICAL`, `ALERT`, `SEVERE`, `NOTICE`, `CONFIG`, `VERBOSE`, `FINE`…) at offset zero counts only in capitals or before `:`, `]` or `|`. Timestamped and bracketed forms, canonical tokens and abbreviations keep any case.
+- **Verification:** `testBareProseAliasesDoNotBecomeLevels` fails on main with error/error/error; `testBareAliasNeedsCapitalsOrADelimiter` pins the accepted forms. Core suite 128 tests, app suite 109 tests.
+- **Remaining:** none; FEAT-09 owns broader format coverage.
+
+### BUG-13 Append-only rewrites are adopted at the previous offset
+
+- **Pull request:** #108 · branch `mc/append-only-rewrite`
+- **Implemented scope:** when a replacement inode is at least as long as the published offset, reproduces the anchor bytes before it, and no partial line is pending, the tail adopts it at the old offset and reads only appended bytes. Changed prefixes, shorter replacements, rotations and pending fragments keep the previous reconnect-from-zero behaviour.
+- **Verification:** `testAppendOnlyRewriteIsAdoptedAtThePreviousOffset` fails on main by replaying `a,b,c`; `testRewriteThatChangesThePrefixStillStartsANewFile` guards against over-adoption; the existing tight-limit, rename and rollback tests stay green.
+- **Remaining:** BUG-14 descriptor recovery still depends on this anchor-adoption path landing first.
+
+### LIB-04 Rescan when a repeated revision brings new rows
+
+- **Pull request:** #101
+- **Implemented scope:** `LogFilter.Input` gains a monotonic `updateSequence`, so a host that republishes entries without changing the revision still rescans the newest source. An internal `waitBeforeApplyingScan` seam supports a deterministic regression test, and the README documents the revision rule. This fully covers the proposal.
+- **Remaining:** one extra incremental rescan when an update lands mid-scan; the app already changes the revision on every publication, so it gains no scans.
+
+### VIS-13 PR 1 Style stack trace lines by kind
+
+- **Pull request:** #107
+- **Implemented scope:** `LogTraceLine` classifies exception, cause, app frame, framework frame and elided lines; `LogText` takes an optional `traceAccent` and styles exception and cause lines semibold in the theme's error color and framework frames secondary, before search highlighting and without overriding ANSI styling. `LogRow` and `LogEntryInspector` pass the theme color.
+- **Remaining:** PR 2 (folding runs of framework frames in row previews) stays open under VIS-13. Prefixes misclassify some code bases, so they stay a parameter; framework frames use `.secondary` rather than the proposed 70% opacity to keep them readable.
 
 ## Merged implementations
 
@@ -188,36 +237,6 @@ The full implementation design and validation live in each PR description. These
 - **Pull request:** #96
 - **Implemented scope:** `LogEntryList` resolved each row's separator by walking backwards through earlier entries, which is quadratic in a long run of undated rows. `LogDateSeparators.separators(_:)` computes the separator map once per list build in one forward pass; rows look it up by entry ID. This fully covers the finding.
 - **Follow-ups and caveats:** The helper is internal to `LogViewerUI`. It scans every entry once per body evaluation, so a body that changes often still pays O(n); PERF-01's body-invalidation work would remove that.
-
-## Open implementation pull requests
-
-These entries are implemented on a branch with an open pull request against
-main. They are recorded here so the open backlog does not ask for them again;
-the PR description carries the full design and validation.
-
-### BUG-12 Reject prose as a bare level alias
-
-- **Pull request:** #98
-- **Implemented scope:** A bare level token now requires a real delimiter (end of line, whitespace, `:`, `]`, `|` or `)`) and an English-word alias must be capitalized or strongly delimited. Canonical tokens and `ERR`/`WRN`/`DBG`/`INF` keep any case. `guessExceptionLevel` requires an uppercase class initial, so `onError called` is no longer an error. This fully covers the proposal.
-- **Follow-ups and caveats:** Canonical tokens before `-` (`ERROR-42 failed`) and mixed-case aliases without a delimiter lose their level, as the proposal's risks state. Bracketed and timestamped forms are unchanged.
-
-### LIB-04 Rescan when a repeated revision brings new rows
-
-- **Pull request:** #101
-- **Implemented scope:** `LogFilter.Input` gains a monotonic `updateSequence`, so a host that republishes entries without changing the revision still rescans the newest source. An internal `waitBeforeApplyingScan` seam supports a deterministic regression test, and the README documents the revision rule. This fully covers the proposal.
-- **Follow-ups and caveats:** One extra incremental rescan when an update lands mid-scan. The app already changes the revision on every publication, so it gains no scans.
-
-### LIB-02 Make edited entry fields replace the captured header
-
-- **Pull request:** #104
-- **Implemented scope:** `timestamp`, `thread`, `logger`, `message` and `isStructured` clear `originalHeader` when the value changes; `levelToken` is `public private(set) var` and `level` clears it and the captured header. No-op assignments keep byte fidelity. This fully covers the proposal.
-- **Follow-ups and caveats:** Value semantics shift: a synthesized `==` differs after an edit even when reverted. `retainedTextBytes` still counts the captured header at add time; `LogAccumulator` never mutates parsed fields, so byte accounting is unchanged.
-
-### VIS-13 PR 1 Style stack trace lines by kind
-
-- **Pull request:** #107
-- **Implemented scope:** `LogTraceLine` classifies exception, cause, app frame, framework frame and elided lines; `LogText` takes an optional `traceAccent` and styles exception and cause lines semibold in the theme's error color and framework frames secondary, before search highlighting and without overriding ANSI styling. `LogRow` and `LogEntryInspector` pass the theme color. PR 2 remains open under VIS-13.
-- **Follow-ups and caveats:** Prefixes misclassify some code bases, so they stay a parameter. Framework frames use `.secondary` rather than the proposed 70% opacity to keep them readable.
 
 ## Correctness
 
@@ -956,6 +975,16 @@ per-window leak was found.
 - **Risks:** Live announcements and decorative animation must not overwhelm reading.
 - **Focus and row semantics:** Combine each row into one coherent VoiceOver announcement containing level, time, logger, message and trace count. Add a distinct keyboard focus indicator and a hover background/affordance for rows with traces (also requested by the old wide-controls item). Verify the native inspector splitter and row scale controls against large system text. VIS-15 preserves the wider native/Memphis foundation.
 
+### UX-17 Keep displayed rows usable while a query is pending
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/FileLogView.swift` (`entryList`, `.disabled(!rowsAreCurrent)`); `LogFilter.isApplied(_:captureID:)`
+- **Problem:** While a non-empty query is debounced or scanning, the entire list is disabled, including scrolling and VoiceOver traversal, even though the previously applied rows remain visible.
+- **Impact:** Typing a search freezes the result set for the 120 ms debounce plus the scan; keyboard and assistive-technology users cannot inspect retained matches during that window.
+- **Proposal:** Separate “do not act on stale rows” from “do not read them”: keep the list enabled, leave copy/export/context actions gated on applied rows as they already are, and confine the pending indication to the footer/overlay. If disabling must remain, restrict it to row actions rather than the whole scroll area.
+- **Verification:** Hosted test: type a non-empty query against a large capture and assert the previous rows stay scrollable and in the accessibility tree while `filter.isFiltering`; actions still no-op until the result applies. Manual VoiceOver pass.
+- **Risks:** Selection-driven follow pause and `selectedEntry` rely on `rowsAreCurrent`; keep those guards intact.
+
 ## Missing features
 
 ### FEAT-01 Clear Display (⌘K) and Insert Mark for live tails
@@ -1681,6 +1710,36 @@ per-window leak was found.
 - **Verification:** Fixtures for line numbering across rotation and clipping; contrast and reduced-motion checks for the breath; a share test that writes the excerpt locally.
 - **Risks:** Line numbers need a source-range model (FEAT-10); keep the breath optional and quiet.
 
+### FUN-23 Error-density minimap over the retained window
+
+- **Severity:** low · **Effort:** M
+- **Where:** `LogEntryList` overlay, `LogBuffer.counts`/retained IDs
+- **Problem:** A 40,000-row history has no spatial map; finding the error cluster means scrolling or filtering.
+- **Impact:** Incidents are located by hand even though per-level counts are already retained.
+- **Proposal:** A 4 pt right-edge strip with one cell per time bucket over the retained ID range, colored by level density, plus click-to-jump and a hover tooltip (“14:23–14:24 · 37 ERROR”). This is distinct from FEAT-14’s optional ribbon and time-gap markers: it is a compact always-visible density map, not an event rail. Draw it as a non-hit-testing overlay so it never moves rows; honor reduced motion.
+- **Verification:** Pure bucket/count helper tests; jump behavior with follow paused and a filter active; contrast in both schemes; redraw cost at 40,000 entries.
+- **Risks:** Per-body drawing cost; keep the bucket count bounded and the mapping pure.
+
+### FUN-24 Fold repeated frames inside an expanded trace
+
+- **Severity:** low · **Effort:** M
+- **Where:** `LogRow` expanded preview, inspector raw entry
+- **Problem:** A stack trace can run to hundreds of near-identical frames; the expanded row or inspector becomes taller than the window while the interesting frames are at the ends.
+- **Impact:** Reading a trace takes repeated scrolling; search hits can hide far from view.
+- **Proposal:** Collapse runs of repeated frames to “… N more frames” between the first and last frames, reversible from the same disclosure. Keep the full details, Copy Entry output, match counts and export unchanged.
+- **Verification:** Fixture with 200 identical frames; chevron count and expansion state; a search hit inside a folded run remains highlighted when unfolded; copy fidelity.
+- **Risks:** Folding must be presentation-only; PERF-08 render budgets still apply to the unfolded content.
+
+### FUN-25 Column chooser for time, level, logger and thread
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogViewerUI.LogRowColumns`, `LogEntryList.init`, `LogViewState`
+- **Problem:** Columns are derived from the data (`metadata`/`levelAndMessage`/`message`) and cannot be hidden or extended; library hosts and users may want a thread column without a logger column, or metadata without time.
+- **Impact:** Dense service logs waste width on columns the reader does not use.
+- **Proposal:** A defaulted `columnSelection` on `LogEntryList` (time, level, logger, thread), persisted per window alongside wrap/text size in UX-10. Keep one shared alignment across mixed captures by deciding selection from the capture, not the filtered rows, so VIS-16’s stable-column rule still applies.
+- **Verification:** Unit-test the selection-to-columns mapping; hosted layout with mixed plain/AEM rows, narrow widths and all four columns on; persistence round-trip.
+- **Risks:** More combinations multiply layout tests; keep the default identical to today’s derived behaviour.
+
 ## Small papercuts
 
 ### LIB-06 Define Codable support for persisted entries
@@ -1723,7 +1782,7 @@ per-window leak was found.
 - **Verification:** Test invalid ICU syntax with inline warning and error text; keep syntax, complexity and too-slow messages distinct.
 - **Risks:** Avoid color-only feedback and do not conflate this with BUG-17 runtime interruption.
 
-### UX-17 Clear Recent Searches has no action
+### UX-19 Clear Recent Searches has no action
 
 - **Severity:** low · **Effort:** S
 - **Where:** `Sources/LogViewerUI/LogSearchField.swift:63-76` (`recentsMenu`), the item at `:71-73`.
@@ -1731,18 +1790,6 @@ per-window leak was found.
 - **Impact:** A dead menu item in the one search menu users open.
 - **Proposal:** Give the item a target that clears the recents saved under `LogViewerSearchRecents`, or remove the item. Verify in a hosted field first; AppKit may handle the standard tag privately.
 - **Verification:** Host `LogSearchField`, submit two searches, open the recents menu, choose Clear Recent Searches, and assert the recents menu no longer lists them.
-- **Risks:** Do not clear recents the field did not create; scope to `LogViewerSearchRecents`.
-
-### UX-18 Keep the list readable while a filter is pending
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogBop/FileLogView.swift:104` (`.disabled(!rowsAreCurrent)`); `selectedEntry` and `rowsAreCurrent` in the same file.
-- **Problem:** While a query is being scanned, the whole list is disabled: the user cannot scroll or select the rows that are still displayed. The guard exists to prevent acting on stale rows, but the inspector already uses `displayedEntry` to stay mounted.
-- **Impact:** A slow scan freezes reading and navigation, not just the actions.
-- **Proposal:** Disable only the row actions that must not act on stale rows (copy context, copy JSON, filter logger, search for message), or show the stale rows as dimmed but scrollable.
-- **Verification:** With an injected slow scan, the user can scroll and select during the scan; the action guards still reject stale rows.
-- **Risks:** Selection-driven follow pause and focus must keep working during a scan.
-
 ### BUG-23 Clarify zero-valued retained-level count keys
 
 - **Severity:** low · **Effort:** S
