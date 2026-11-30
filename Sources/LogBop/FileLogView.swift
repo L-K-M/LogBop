@@ -17,8 +17,13 @@ struct FileLogView: View {
     @State private var expanded: Set<LogEntry.ID> = []
     @State private var focusRequest = 0
     @State private var pendingMatch: MatchDirection?
+    @State private var toast: ToastState?
 
     private enum MatchDirection { case next, previous }
+    private struct ToastState: Equatable {
+        let text: String
+        let systemImage: String
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,6 +84,15 @@ struct FileLogView: View {
                 LiveTailStrip(text: preview)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            if let toast {
+                BopToast(text: toast.text, systemImage: toast.systemImage)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: toast)
     }
 
     private var entryList: some View {
@@ -163,11 +177,41 @@ struct FileLogView: View {
             return
         }
         pendingMatch = nil
-        guard let match = LogMatchNavigation.adjacentID(in: filter.entries, to: selection, forward: direction == .next)
-        else { return }
+        guard let step = LogMatchNavigation.step(in: filter.entries, from: selection, forward: direction == .next) else {
+            NSSound.beep()
+            return
+        }
+        if step.wrapped {
+            showToast(direction == .next ? "Wrapped to first match" : "Wrapped to last match",
+                      systemImage: "arrow.uturn.backward")
+        }
         viewState.setFollow(false, tailID: session.entries.last?.id)
-        selection = match
+        selection = step.id
         focusRequest += 1
+    }
+
+    /// Shows a brief, non-interactive confirmation and speaks it.
+    private func showToast(_ text: String, systemImage: String) {
+        let next = ToastState(text: text, systemImage: systemImage)
+        toast = next
+        AccessibilityNotification.Announcement(text).post()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1_200))
+            if toast == next { toast = nil }
+        }
+    }
+
+    /// "3 of 17" while the selection is a match, otherwise "17 matches".
+    private var matchPositionText: String {
+        let total = filter.entries.count
+        guard !query.text.isEmpty else { return "" }
+        if let selection {
+            let index = LogProjection.lowerBound(filter.entries, id: selection)
+            if index < total, filter.entries[index].id == selection {
+                return "\(index + 1) of \(total)"
+            }
+        }
+        return "\(total) \(total == 1 ? "match" : "matches")"
     }
 
     private var controls: some View {
@@ -190,6 +234,12 @@ struct FileLogView: View {
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.yellow))
                     .help("Case sensitive")
                     .accessibilityLabel("Case sensitive")
+                if !query.text.isEmpty {
+                    Text(matchPositionText)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .help("Match position")
+                }
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
