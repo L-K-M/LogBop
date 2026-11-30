@@ -29,6 +29,10 @@ public final class LogFilter {
         var revision: Int
         var captureID: UUID
         var query: LogQuery
+        /// Distinguishes two updates that carry the same revision, capture and
+        /// query. A host may publish new entries without changing the revision;
+        /// the scan loop must notice and rescan the newest source.
+        var sequence: Int
     }
 
     @ObservationIgnored private var input: Input?
@@ -38,15 +42,19 @@ public final class LogFilter {
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var scanGeneration = UUID()
     @ObservationIgnored private var requestedHighlight: NSRegularExpression?
+    @ObservationIgnored private var updateSequence = 0
 
     private let waitForQueryDebounce: @MainActor () async throws -> Void
+    private let waitBeforeApplyingScan: @MainActor () async -> Void
 
     public convenience init() {
         self.init(waitForQueryDebounce: { try await Task.sleep(for: .milliseconds(120)) })
     }
 
-    init(waitForQueryDebounce: @escaping @MainActor () async throws -> Void) {
+    init(waitForQueryDebounce: @escaping @MainActor () async throws -> Void,
+         waitBeforeApplyingScan: @escaping @MainActor () async -> Void = {}) {
         self.waitForQueryDebounce = waitForQueryDebounce
+        self.waitBeforeApplyingScan = waitBeforeApplyingScan
     }
 
     /// Whether the currently displayed rows use the given query and capture.
@@ -73,7 +81,8 @@ public final class LogFilter {
     }
 
     public func update(_ source: [LogEntry], revision: Int, captureID: UUID, query: LogQuery) {
-        let next = Input(revision: revision, captureID: captureID, query: query)
+        let next = Input(revision: revision, captureID: captureID, query: query, sequence: updateSequence)
+        updateSequence += 1
         let queryChanged = input?.query != query
         let captureChanged = input?.captureID != captureID
         if queryChanged {
@@ -131,6 +140,7 @@ public final class LogFilter {
                 } onCancel: {
                     scan.cancel()
                 }
+                await waitBeforeApplyingScan()
                 guard let self, !Task.isCancelled, self.scanGeneration == generation, let updated else { return }
                 self.projection = updated
                 self.result = Result(entries: updated.entries, highlight: highlight,
