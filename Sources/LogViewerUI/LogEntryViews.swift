@@ -317,6 +317,7 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .textSelection(.enabled)
                         .help(entry.thread)
                 }
                 if !entry.logger.isEmpty {
@@ -334,6 +335,9 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         query.logger = entry.logger
                         query.loggerIsExact = !entry.logger.isEmpty
                     }
+                }
+                if !entry.thread.isEmpty {
+                    Button("Filter Thread") { query.thread = entry.thread }
                 }
                 if formattedMessage != nil {
                     Button(showFormattedMessage ? "Show Raw JSON" : "Format JSON") {
