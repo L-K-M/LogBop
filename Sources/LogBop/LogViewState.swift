@@ -1,6 +1,43 @@
 import CoreGraphics
 import Foundation
+import LogViewerCore
+import LogViewerUI
 import Observation
+
+/// A severity preset for the level filter, as offered by the View menu.
+enum LevelPreset: CaseIterable, Sendable {
+    case errors, warningsAndAbove, infoAndAbove, debugAndAbove, all
+
+    var selection: Set<LogLevel> {
+        switch self {
+        case .errors: return [.error]
+        case .warningsAndAbove: return LogLevelSelection.atLeast(.warn)
+        case .infoAndAbove: return LogLevelSelection.atLeast(.info)
+        case .debugAndAbove: return LogLevelSelection.atLeast(.debug)
+        case .all: return Set(LogLevel.allCases)
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .errors: return "Errors"
+        case .warningsAndAbove: return "Warnings and Above"
+        case .infoAndAbove: return "Info and Above"
+        case .debugAndAbove: return "Debug and Above"
+        case .all: return "All Levels"
+        }
+    }
+
+    var keyEquivalent: String {
+        switch self {
+        case .errors: return "1"
+        case .warningsAndAbove: return "2"
+        case .infoAndAbove: return "3"
+        case .debugAndAbove: return "4"
+        case .all: return "5"
+        }
+    }
+}
 
 /// Per-window reading controls shared by the view and menu commands.
 @MainActor @Observable
@@ -25,6 +62,21 @@ final class LogViewState {
     }
     private(set) var jumpRequest = 0
     private var pausedAtTailID: Int?
+
+    private(set) var levelPresetRequest = 0
+    /// The preset carried by the latest `levelPresetRequest`. The counter is
+    /// what the view observes; this value is read once when it changes.
+    @ObservationIgnored var requestedLevelPreset: LevelPreset = .all
+    private(set) var clearFiltersRequest = 0
+
+    func applyLevelPreset(_ preset: LevelPreset) {
+        requestedLevelPreset = preset
+        levelPresetRequest += 1
+    }
+
+    func requestClearFilters() {
+        clearFiltersRequest += 1
+    }
 
     func setFollow(_ enabled: Bool, tailID: Int?) {
         guard enabled != follow else { return }

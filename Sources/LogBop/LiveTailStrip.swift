@@ -9,12 +9,14 @@ struct LiveTailStrip: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(MemphisPalette.aqua)
+                .fill(colorScheme == .dark
+                      ? MemphisPalette.aqua
+                      : Color(red: 0, green: 118 / 255, blue: 128 / 255))
                 .frame(width: 6, height: 6)
                 // Dip once each time the line changes, then rest at full
                 // opacity. An endless pulse would present a finished line as
                 // live and keep an idle window animating every frame.
-                .phaseAnimator([1.0, 0.3], trigger: reduceMotion ? nil : text) { dot, opacity in
+                .phaseAnimator([1.0, 0.45], trigger: reduceMotion ? nil : text) { dot, opacity in
                     dot.opacity(opacity)
                 } animation: { _ in
                     .easeInOut(duration: 0.45)

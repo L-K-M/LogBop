@@ -38,9 +38,18 @@ public struct LogLevelFilter: View {
         let identifier = level == .unknown ? "unknown" : level.label.lowercased()
         let action = "\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries"
         let exactCount = "\(count.formatted()) \(count == 1 ? "entry" : "entries")."
-        let help = [exactCount, action, countScope].compactMap { $0 }.joined(separator: " ")
+        let option = "Option-click to show only this level."
+        let help = [exactCount, action, option, countScope].compactMap { $0 }.joined(separator: " ")
         return Button {
-            if active { levels.remove(level) } else { levels.insert(level) }
+            // Option-click is the solo gesture; a plain click keeps toggling so
+            // the pills stay a multi-select control.
+            if NSEvent.modifierFlags.contains(.option) {
+                levels = LogLevelSelection.solo(level, current: levels)
+            } else if active {
+                levels.remove(level)
+            } else {
+                levels.insert(level)
+            }
         } label: {
             HStack(spacing: 3) {
                 Text(symbol).font(.caption.weight(.bold))
@@ -62,6 +71,19 @@ public struct LogLevelFilter: View {
             .overlay(Capsule().strokeBorder(active ? Color.clear : style.text))
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Show Only \(level.diagnosticAccessibilityName)") { levels = [level] }
+            if level != .error && level != .unknown {
+                Button("Show \(level.diagnosticAccessibilityName) and More Severe") {
+                    levels = LogLevelSelection.atLeast(level)
+                }
+            }
+            Button("Show All Levels") { levels = Set(LogLevel.allCases) }
+        }
+        .accessibilityAction(named: Text("Show Only \(level.diagnosticAccessibilityName)")) {
+            levels = [level]
+        }
+        .accessibilityAction(named: Text("Show All Levels")) { levels = Set(LogLevel.allCases) }
         .accessibilityLabel(level.diagnosticAccessibilityName)
         .accessibilityValue("\(count) \(count == 1 ? "entry" : "entries"), \(active ? "shown" : "hidden")")
         .accessibilityHint(countScope ?? "")
@@ -317,12 +339,13 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .textSelection(.enabled)
                         .help(entry.thread)
                 }
                 if !entry.logger.isEmpty {
                     Text(entry.logger)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(theme.style(for: .info, in: colorScheme).text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -334,6 +357,9 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         query.logger = entry.logger
                         query.loggerIsExact = !entry.logger.isEmpty
                     }
+                }
+                if !entry.thread.isEmpty {
+                    Button("Filter Thread") { query.thread = entry.thread }
                 }
                 if formattedMessage != nil {
                     Button(showFormattedMessage ? "Show Raw JSON" : "Format JSON") {
@@ -348,12 +374,25 @@ public struct LogEntryInspector<CopyAction: View>: View {
             }
             .controlSize(.small)
             if let cause = entry.rootCause {
+                let error = theme.style(for: .error, in: colorScheme)
                 Label("Root cause: \(cause)", systemImage: "scope")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.primary)
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .help(cause)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(error.accentFill.opacity(0.14))
+                            .overlay(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(error.text)
+                                    .frame(width: 3)
+                                    .padding(.vertical, 3)
+                            }
+                    }
             }
             if let notice = entry.detailRetentionNotice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)

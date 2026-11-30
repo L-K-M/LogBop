@@ -41,14 +41,20 @@ enum LogText {
     }
 
     static func inspectorLines(for entry: LogEntry, formattedMessage: String?) -> [String] {
-        let header = entry.headerLine
-        guard let formattedMessage else { return [header] + entry.details }
-        if header.hasSuffix(entry.message) {
-            return [String(header.dropLast(entry.message.count)) + formattedMessage] + entry.details
+        guard let formattedMessage else { return [entry.headerLine] + entry.details }
+        let rawHeader = entry.headerLine
+        // A structured entry keeps its raw header, which can end in a reset
+        // escape or use non-canonical spacing, so it need not end with the
+        // parsed message even though its visible form does. Splice on the raw
+        // header when it already ends with the message, otherwise on the
+        // visible header; a host header unrelated to the message keeps the
+        // separate formatted line.
+        let spliceHeader = [rawHeader, ANSIText.visibleText(in: rawHeader)]
+            .first { $0.hasSuffix(entry.message) }
+        guard let spliceHeader else {
+            return [rawHeader, formattedMessage] + entry.details
         }
-        // An embedded host can supply a raw header independent of the
-        // message. Keep that header visible too.
-        return [header, formattedMessage] + entry.details
+        return [String(spliceHeader.dropLast(entry.message.count)) + formattedMessage] + entry.details
     }
 
     /// Details are searched line by line. Use that same boundary for highlights,
