@@ -213,6 +213,8 @@ public struct LogRow: View {
 
 public struct LogEntryInspector<CopyAction: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @State private var formattedMessage: String?
+    @State private var showFormattedMessage = false
     var entry: LogEntry
     @Binding var query: LogQuery
     var onClose: () -> Void
@@ -259,6 +261,11 @@ public struct LogEntryInspector<CopyAction: View>: View {
                         query.loggerIsExact = !entry.logger.isEmpty
                     }
                 }
+                if formattedMessage != nil {
+                    Button(showFormattedMessage ? "Show Raw JSON" : "Format JSON") {
+                        showFormattedMessage.toggle()
+                    }
+                }
                 copyAction
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
@@ -278,7 +285,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
-                LogText.lines([entry.headerLine] + entry.details, highlight: query.regex, scheme: colorScheme,
+                let lines = LogText.inspectorLines(for: entry, formattedMessage: showFormattedMessage ? formattedMessage : nil)
+                LogText.lines(lines, highlight: query.regex, scheme: colorScheme,
                               highlightDetails: query.includeDetails)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
@@ -286,6 +294,10 @@ public struct LogEntryInspector<CopyAction: View>: View {
             }
         }
         .padding(10)
+        .onChange(of: entry.message, initial: true) { _, message in
+            formattedMessage = LogJSON.prettyPrinted(message)
+        }
+        .onChange(of: entry.id) { _, _ in showFormattedMessage = false }
     }
 }
 

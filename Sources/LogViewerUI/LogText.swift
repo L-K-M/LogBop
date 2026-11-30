@@ -27,6 +27,17 @@ enum LogText {
         return result
     }
 
+    static func inspectorLines(for entry: LogEntry, formattedMessage: String?) -> [String] {
+        let header = entry.headerLine
+        guard let formattedMessage else { return [header] + entry.details }
+        if header.hasSuffix(entry.message) {
+            return [String(header.dropLast(entry.message.count)) + formattedMessage] + entry.details
+        }
+        // An embedded host can supply a raw header independent of the
+        // message. Keep that header visible too.
+        return [header, formattedMessage] + entry.details
+    }
+
     /// Details are searched line by line. Use that same boundary for highlights,
     /// while limiting the total work for one rendered stack trace.
     static func lines(_ lines: [String], highlight: NSRegularExpression?, scheme: ColorScheme,

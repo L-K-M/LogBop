@@ -46,6 +46,18 @@ final class LogTextTests: XCTestCase {
         XCTAssertNotNil(LogText.attributed("ERROR", highlight: insensitive, scheme: .light).runs.first?.backgroundColor)
     }
 
+    func testPrettyInspectorKeepsHeaderAndTrace() throws {
+        let message = #"{"b":2,"a":1}"#
+        let header = "09.10.2026 14:23:45.123 *WARNING* [main] a.B "
+        let details = ["  at a.B.method(B.java:20)", "Caused by: a.B.Exception"]
+        let entry = LogEntry(id: 0, message: message, details: details, originalHeader: header + message)
+        let formatted = try XCTUnwrap(LogJSON.prettyPrinted(message))
+
+        XCTAssertEqual(LogText.inspectorLines(for: entry, formattedMessage: formatted), [header + formatted] + details)
+        XCTAssertEqual(LogText.inspectorLines(for: entry, formattedMessage: nil), [header + message] + details)
+        XCTAssertEqual(entry.fullText, ([header + message] + details).joined(separator: "\n"))
+    }
+
     func testResetAttributesAfterColoredText() {
         let attributed = LogText.attributed("\(escape)[4;9mx\(escape)[0my", highlight: nil, scheme: .light)
         let runs = Array(attributed.runs)
