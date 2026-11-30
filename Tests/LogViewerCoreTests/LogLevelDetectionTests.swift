@@ -40,6 +40,10 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["No exception was thrown", "The call completed without an Exception", "an Error occurred"]), [.unknown, .unknown, .unknown])
     }
 
+    func testThrowableSuffixesAreCaseSensitive() {
+        XCTAssertEqual(levels(["java.lang.StackOverflowError", "Terror alert"]), [.error, .unknown])
+    }
+
     func testLogLevelTokensIncludeAliases() {
         XCTAssertEqual(LogLevel(token: "err"), .error)
         XCTAssertEqual(LogLevel(token: "wrn"), .warn)
@@ -97,5 +101,37 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(capture.entries.count, 2)
         XCTAssertEqual(capture.entries.last?.message, "MyException: boom")
         XCTAssertEqual(capture.entries.last?.details, [])
+    }
+
+    func testUnqualifiedErrorClausesStartTheirOwnEntries() {
+        for lines in [["INFO: ready", "Error: something"], ["ERROR: first", "MyError: boom"]] {
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: lines)
+            XCTAssertEqual(capture.entries.map(\.message), lines)
+            XCTAssertEqual(capture.entries.map(\.details), [[], []])
+        }
+    }
+
+    func testUncaughtThreadFailuresStartTheirOwnEntries() {
+        // The JVM prints `Exception in thread "…"` for a throwable nothing
+        // caught: a new failure, not part of the entry logged before it.
+        for throwable in ["java.lang.OutOfMemoryError: Java heap space", "java.lang.IllegalStateException: boom"] {
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: ["INFO: ready", "Exception in thread \"main\" \(throwable)",
+                                   "\tat example.App.main(App.java:3)"])
+            XCTAssertEqual(capture.entries.map(\.level), [.info, .error], throwable)
+            XCTAssertEqual(capture.entries.map(\.details.count), [0, 1], throwable)
+        }
+    }
+
+    func testLevelPrefixedLinesNamingAThrowableStartTheirOwnEntries() {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [
+            "INFO: ready", "WARN Retrying after java.net.SocketTimeoutException",
+            "ERROR Uncaught java.lang.OutOfMemoryError: Java heap space",
+            "[ERROR]com.example.OutOfMemoryError: Java heap space",
+        ])
+        XCTAssertEqual(capture.entries.map(\.level), [.info, .warn, .error, .error])
+        XCTAssertEqual(capture.entries.map(\.details), [[], [], [], []])
     }
 }
