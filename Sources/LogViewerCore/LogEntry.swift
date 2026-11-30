@@ -291,16 +291,23 @@ public struct LogAccumulator: Sendable {
     public mutating func append(lines: [String]) -> [LogEntry] {
         var finalized: [LogEntry] = []
         for line in lines {
-            if let header = AEMLogLine.parse(line) {
+            // Classify the text a terminal would show: escape sequences must not
+            // hide a level, shift AEM's fixed offsets or unindent a frame.
+            // Entries still store the raw line for styling, copy and export.
+            let visible = ANSIText.visibleText(in: line)
+            if let header = AEMLogLine.parse(visible) {
                 if let last = flush() { finalized.append(last) }
+                // Fields parsed from visible text cannot rebuild a styled raw
+                // header, so keep the raw line whenever it differs.
+                let keepsRawHeader = format == .automatic || header.level == .unknown || visible != line
                 add(LogEntry(id: nextID, timestamp: header.timestamp, level: header.level, thread: header.thread,
                              logger: header.logger, message: header.message, isStructured: true,
-                             originalHeader: (format == .automatic || header.level == .unknown) ? line : nil,
+                             originalHeader: keepsRawHeader ? line : nil,
                              levelToken: header.levelToken))
                 lastEntryHasExplicitHeader = true
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
                       format == .aem ? (entries[last].isStructured || line.isEmpty)
-                                     : (line.isEmpty || Self.isContinuation(line, afterExplicitHeader: lastEntryHasExplicitHeader)) {
+                                     : (line.isEmpty || Self.isContinuation(visible, afterExplicitHeader: lastEntryHasExplicitHeader)) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -309,8 +316,8 @@ public struct LogAccumulator: Sendable {
                 }
             } else if !line.isEmpty {
                 if let last = flush() { finalized.append(last) }
-                let prefixedLevel = Self.prefixedLevel(line)
-                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(line)
+                let prefixedLevel = Self.prefixedLevel(visible)
+                let level = prefixedLevel != .unknown ? prefixedLevel : Self.guessExceptionLevel(visible)
                 add(LogEntry(id: nextID, level: level, message: line))
                 lastEntryHasExplicitHeader = prefixedLevel != .unknown
             }

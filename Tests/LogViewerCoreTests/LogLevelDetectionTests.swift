@@ -35,6 +35,18 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["2026-10-09T14:23:46.004Z [WaRn] mixed-case warning"]), [.warn])
     }
 
+    func testANSIColoredLinesAreClassifiedByTheirVisibleText() {
+        let colored = "\u{1B}[31mERROR\u{1B}[0m failed"
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [colored])
+        XCTAssertEqual(capture.entries.map(\.level), [.error])
+        XCTAssertEqual(capture.entries.first?.message, colored)
+
+        XCTAssertEqual(levels(["2026-11-30T10:00:00.123+0100\t\u{1B}[34mINFO\u{1B}[0m\tready"]), [.info])
+        XCTAssertEqual(levels(["\u{1B}[31mjava.io.IOException\u{1B}[0m: timeout"]), [.error])
+        XCTAssertEqual(levels(["\u{1B}[31minformational\u{1B}[0m"]), [.unknown])
+    }
+
     func testOnlyALeadingExceptionClassIsAnError() {
         XCTAssertEqual(levels(["java.io.IOException: timeout", "Exception in thread main", "Throwable failed"]), [.error, .error, .error])
         XCTAssertEqual(levels(["No exception was thrown", "The call completed without an Exception", "an Error occurred"]), [.unknown, .unknown, .unknown])
