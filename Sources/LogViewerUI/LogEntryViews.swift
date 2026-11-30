@@ -63,6 +63,7 @@ public struct LogLevelFilter: View {
 }
 
 public struct LogRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     var entry: LogEntry
     var highlight: NSRegularExpression?
     var wrap: Bool
@@ -99,7 +100,7 @@ public struct LogRow: View {
                 } else if entry.level != .unknown {
                     severity
                 }
-                Text(highlighted(entry.message))
+                LogText.text(entry.message, highlight: highlight, scheme: colorScheme)
                     .font(metrics.font)
                     .lineLimit(wrap ? nil : 1)
                     .textSelection(.enabled)
@@ -121,7 +122,7 @@ public struct LogRow: View {
             if expanded {
                 let preview = entry.details.prefix(120)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(highlighted(preview.joined(separator: "\n")))
+                    LogText.lines(Array(preview), highlight: highlight, scheme: colorScheme)
                         .font(metrics.detailFont)
                         .textSelection(.enabled)
                     if preview.count < entry.details.count {
@@ -202,23 +203,10 @@ public struct LogRow: View {
             levelWidth = ceil(("ERROR" as NSString).size(withAttributes: [.font: badgeFont]).width) + 8
         }
     }
-
-    private func highlighted(_ text: String) -> AttributedString {
-        var attributed = AttributedString(text)
-        guard let highlight else { return attributed }
-        let range = NSRange(text.startIndex..., in: text)
-        for match in highlight.matches(in: text, range: range).prefix(50) {
-            guard let swiftRange = Range(match.range, in: text),
-                  let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
-                  let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) else { continue }
-            attributed[lower..<upper].backgroundColor = .yellow.opacity(0.45)
-            attributed[lower..<upper].foregroundColor = .primary
-        }
-        return attributed
-    }
 }
 
 public struct LogEntryInspector<CopyAction: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
     var entry: LogEntry
     @Binding var query: LogQuery
     var onClose: () -> Void
@@ -284,7 +272,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
-                Text(entry.fullText)
+                LogText.lines([entry.headerLine] + entry.details, highlight: query.regex, scheme: colorScheme,
+                              highlightDetails: query.includeDetails)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
