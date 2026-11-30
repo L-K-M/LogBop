@@ -17,6 +17,13 @@ final class LogWrappedMessageTests: XCTestCase {
     }
 
     @MainActor
+    func testExpansionStillOfferedWhenTheMessageExceedsTheMeasuringClip() async throws {
+        // The overflow probe clips its hidden measuring copy, so a message
+        // taller than that clip must still be detected as truncated.
+        try await assertRenderedOverflow(String(repeating: "Wide 🧪 全 ", count: 20))
+    }
+
+    @MainActor
     private func assertRenderedOverflow(_ message: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         _ = NSApplication.shared
         let text = Text(verbatim: message)

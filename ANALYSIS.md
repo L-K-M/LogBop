@@ -2,34 +2,107 @@
 
 This is the consolidated design and engineering backlog for future LogBop work. Pick open work here, preserve the stated constraints, and verify the proposed behavior before changing it. Entries record severity, effort (S: a focused few hours; M: about a day; L: several days or a design decision), location, problem, impact, proposal, verification and risks; estimates for older-only entries are planning judgments. “Plausible” marks claims that still need confirmation.
 
-File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #94 on 2026-11-30. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
+File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #114 on 2026-11-30. Additional review-backed PRs (#98, #99, #101, #102, #104, #105, #106, #107, #108, #109, #110, #112) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks. Entries marked `CR-` were added by the 2026-11-30 Codex review and entries marked `GPT-` by the concurrent 2026-11-30 GPT-5 review; the prefixes keep them distinct from concurrently edited IDs.
+
+A 2026-11-30 independent review fuzzed the core against its public invariants (3,000 literal and 500 regex `LogProjection` trials with incremental updates, query changes, growing details and retention trims; 400 randomized `LogBuffer` captures; 2,000 literal-versus-regex comparisons; 5,000 randomized `ANSIText`/`LogText` inputs) and found no divergence from `LogQuery.matches`, no count mismatches and no crashes. It did find BUG-27 and sharpened BUG-17 and VIS-16 below.
 
 ## Shovel-ready next steps
 
 - **PERF-02 Coalesce publication and filter refresh** · medium · S: removes a stale O(n) pass with a concrete ordering check.
 - **PERF-01 Isolate status and preview observations** · high · S (first slice): its first S-sized extraction avoids unrelated list passes and supplies counters.
 - **PERF-03 Stop geometry changes rebuilding the list** · medium · S: a contained change with a zero-row-rebuild acceptance test.
-- **PERF-06 Bound wrapped-message measurement to five lines** · low · S: small change with an exact overflow equivalence and a benchmark gate.
+- **UX-17 Keep displayed rows usable while a query is pending** · low · S: distinguish reading stale rows from acting on them.
 - **BUG-17 Close regex guard gaps and measure cheaper deadlines** · medium · M: completes protection and addresses the measured 1.3 to 3 times scan cost.
 - **BUG-18 Accept bounded ordinary regex groups** · medium · M: IPv4 acceptance is concrete; sequence guard edits after BUG-17.
 - **UX-02 Exclude noisy loggers and invert text matching** · high · M: high-impact filtering with Core-first deterministic tests.
 - **UX-06 Add menu actions, Undo and window intents** · medium · S (first slice): small menu slice and state ownership unblock navigation and restoration.
 - **UX-01 Reveal matches and show context** · high · M: high-impact investigation workflow; index reveal unblocks error stepping.
-- **UX-04 Solo levels and apply severity presets** · medium · S: daily workflow improvement with small pure-policy tests.
-- **UX-11 Report match wraps and action outcomes** · medium · S: clear feedback with exact navigation test values.
-- **FEAT-02 Filter one thread** · medium · S: small exact predicate with high value for AEM requests.
+- **GPT-01 Treat DEL and C1 controls as control sequences** · low · S: `ANSIText` currently ignores `0x7F` and `0x80`–`0x9F`, so they can hide a level or corrupt search.
+- **GPT-02 Restore the table grid style unconditionally** · low · S: `GridStyle.restore` only restores when `gridStyleMask` is empty, so a second writer's style is lost.
 - **FEAT-01 Clear display reversibly** · medium · M: concrete reproduction workflow with bounded ID predicates.
-- **VIS-04 Fix inspector accent contrast** · medium · S: small visible legibility gain with contrast assertions.
 - **VIS-05 Adapt ANSI foregrounds and explicit pairs** · medium · S: restores readability with exact RGB checks.
 - **VIS-10 Scale the inspector with row text** · medium · S (first slice): first S-sized change fixes a direct reading preference failure.
 - **LIB-03 Correct flush completion guidance** · low · S: small documentation fix prevents split traces in hosts.
-- **BUG-15 Copy evicted context truthfully** · low · S: small deterministic fix prevents pasting stale clipboard contents.
-- **BUG-13 Adopt append-only atomic rewrites** · low · S: deterministic exactly-once fix that also unblocks BUG-14.
+- **BUG-25 Back off and explain permanent read failures** · medium · M: bounded retries and a retry action, keeping `waitingForFile` separate.
+- **VIS-18 Add optional metadata and status text tokens** · low · S: the remaining VIS-04 scope for secondary metadata.
 - **BUG-20 Make recent menus probe-free** · medium · S: finishes availability caching after the shortcut fix.
 - **BUG-07 Discover custom and dual Homebrew prefixes** · medium · S: finishes advertised shortcuts with filesystem fixtures and unique titles.
 - **UX-09 Disambiguate log names and show welcome recents** · medium · M: pure display-name logic can ship before the larger welcome change.
-- **VIS-12 Make the meter react at normal rates** · low · S: small measured mapping and light-mode contrast improvements.
+- **UX-11 Confirm copies and saves** · medium · S: the remaining UX-11 scope; `copy(format:)` reports no outcome and saves are silent.
 - **FUN-03 Track last arrival, quiet and bursts** · medium · M: testable clock-based logic supplies shared arrival counts.
+- **UX-19 Clear Recent Searches has no action** · low · S: verify and wire or remove the dead menu item.
+
+## Open implementation PRs
+
+Review-backed branches that are not merged yet. CI is green for each; the GLM reviewer is currently skipped repository-wide because `ZAI_API_KEY` is unset, so there are no reviewer findings to answer. Do not start the same work elsewhere.
+
+### PERF-06 Bound wrapped-message measurement to five lines
+
+- **Pull request:** #99 · branch `mc/wrapped-five-line-measure`
+- **Implemented scope:** `LogWrappedMessage` measures overflow with a hidden copy clipped at five lines instead of an unlimited-height layout of the whole message. Four versus five lines decides truncation exactly; a shorter message clips to its full height and a longer one is taller than the four-line copy.
+- **Verification:** new `testExpansionStillOfferedWhenTheMessageExceedsTheMeasuringClip` plus the existing rendered-overflow cases; full suite green on macOS, Linux and Swift 5.9.
+- **Remaining:** none known; benchmark the row pass if a gate is wanted.
+
+### FUN-06 Text size returns exactly to 100%
+
+- **Pull request:** #102 · branch `mc/text-size-step-lattice`
+- **Implemented scope:** `LogViewState` stores an integer step in `-3...5` and derives `textScale` as `pow(1.15, step)` clamped to 0.7...2. Step 0 is exactly 1, so leaving a bound and returning lands exactly on 100%; `isActualTextSize` no longer needs a tolerance.
+- **Verification:** `testLeavingABoundReturnsExactlyToTheActualTextSize` fails on main with 0.99435; all existing bound/round-trip/command-state tests stay green.
+- **Remaining:** FUN-06's larger pinch gesture, haptics and visible percentage capsule are still open and should build on this lattice.
+
+### LIB-02 Edits to parsed `LogEntry` fields win
+
+- **Pull requests:** #105 (branch `mc/parsed-field-edits-win`), #104 (branch `codex/entry-edit-fidelity`)
+- **Implemented scope:** assigning a parsed field clears the captured raw header; assigning a new `level` also clears the logged severity token. Unchanged assignments are no-ops, so untouched entries keep byte-exact headers. `levelToken` becomes `public private(set)`.
+- **Verification:** three `LogEntryFidelityTests` cases cover an edited message leaving no secret in `fullText`/search/`headerLine`, rebuilt header fields and `*WARN*`, and unchanged assignments preserving a non-canonical raw header.
+- **Remaining:** value semantics after edits are documented on the property; `jsonString()` already used parsed fields.
+
+### BUG-12 Bare level aliases need capitals or a delimiter
+
+- **Pull requests:** #106 (branch `mc/level-alias-prose`), #98 (branch `codex/level-alias-prose`)
+- **Implemented scope:** a weak English-word alias (`CRITICAL`, `ALERT`, `SEVERE`, `NOTICE`, `CONFIG`, `VERBOSE`, `FINE`…) at offset zero counts only in capitals or before `:`, `]` or `|`. Timestamped and bracketed forms, canonical tokens and abbreviations keep any case.
+- **Verification:** `testBareProseAliasesDoNotBecomeLevels` fails on main with error/error/error; `testBareAliasNeedsCapitalsOrADelimiter` pins the accepted forms. Core suite 128 tests, app suite 109 tests.
+- **Remaining:** none; FEAT-09 owns broader format coverage.
+
+### BUG-13 Append-only rewrites are adopted at the previous offset
+
+- **Pull request:** #108 · branch `mc/append-only-rewrite`
+- **Implemented scope:** when a replacement inode is at least as long as the published offset, reproduces the anchor bytes before it, and no partial line is pending, the tail adopts it at the old offset and reads only appended bytes. Changed prefixes, shorter replacements, rotations and pending fragments keep the previous reconnect-from-zero behaviour.
+- **Verification:** `testAppendOnlyRewriteIsAdoptedAtThePreviousOffset` fails on main by replaying `a,b,c`; `testRewriteThatChangesThePrefixStillStartsANewFile` guards against over-adoption; the existing tight-limit, rename and rollback tests stay green.
+- **Remaining:** BUG-14 descriptor recovery still depends on this anchor-adoption path landing first.
+
+### LIB-04 Rescan when a repeated revision brings new rows
+
+- **Pull request:** #101
+- **Implemented scope:** `LogFilter.Input` gains a monotonic `updateSequence`, so a host that republishes entries without changing the revision still rescans the newest source. An internal `waitBeforeApplyingScan` seam supports a deterministic regression test, and the README documents the revision rule. This fully covers the proposal.
+- **Remaining:** one extra incremental rescan when an update lands mid-scan; the app already changes the revision on every publication, so it gains no scans.
+
+### VIS-13 PR 1 Style stack trace lines by kind
+
+- **Pull request:** #107
+- **Implemented scope:** `LogTraceLine` classifies exception, cause, app frame, framework frame and elided lines; `LogText` takes an optional `traceAccent` and styles exception and cause lines semibold in the theme's error color and framework frames secondary, before search highlighting and without overriding ANSI styling. `LogRow` and `LogEntryInspector` pass the theme color.
+- **Remaining:** PR 2 (folding runs of framework frames in row previews) stays open under VIS-13. Prefixes misclassify some code bases, so they stay a parameter; framework frames use `.secondary` rather than the proposed 70% opacity to keep them readable.
+
+### FEAT-04 Go to Time
+
+- **Pull request:** #110 · branch `codex/go-to-time`
+- **Implemented scope:** `LogTimestamp.civilMilliseconds(_:)` compares logged fields as civil time with no time zone, sharing the days-from-civil helper with `parse`. `LogTimeNavigation` parses `HH:mm[:ss[.SSS]]`, `dd.MM.yyyy HH:mm[:ss[.SSS]]` and `yyyy-MM-dd[ T]HH:mm[:ss[.SSS]]` (comma fractions allowed; a time-only target takes its day from the selected or newest structured entry) and finds the first entry at or after the target in file order, with plain entries inheriting the preceding structured time. Edit ▸ Find ▸ Go to Time… (⌘L) opens a sheet prefilled from that entry; a match pauses follow, selects and centres the row. Inline messages cover invalid input, no parsed timestamps and no entry after the target, naming the newest retained entry.
+- **Verification:** six `LogTimeNavigationTests` cover GMT agreement with `parse`, the grammar, invalid input, file-order navigation, plain-entry inheritance and DST fall-back. Manual with the built app: prefilled `10:00:05.000`; `10:00:02` selects and closes; `25:00` and `30.11.2026 23:00` keep the sheet open with the inline message.
+- **Remaining:** the reveal still uses `ScrollViewReader.scrollTo` (UX-01's index reveal will replace it); the “target before trimmed history” case selects the first entry but does not yet explain that older entries were omitted.
+
+### BUG-27 The search menu's Recents item crashes the app
+
+- **Pull request:** #109 · branch `codex/search-menu-crash`
+- **Implemented scope:** the template gave the item tagged `NSSearchField.recentsMenuItemTag` the field's own target and action, so activating it sent `searched:` with the `NSMenuItem` as the sender and `searched` read `sender.stringValue`, which `NSMenuItem` does not implement (`NSInvalidArgumentException: -[NSMenuItem stringValue]: unrecognized selector`). `NSSearchField` constructs its dynamic menu from the template and manages the tagged items itself; the wiring is removed, and `searched` now accepts `Any` and ignores senders that are not a search field.
+- **Verification:** `testRecentsMenuTaggedItemsAreNotWiredToTheSearchAction` pins that the recents and clear items carry no action; `testSearchedUpdatesTheBindingForAFieldAndIgnoresOtherSenders` pins the real-field path and the non-field guard. Full suite 111 tests, 0 failures.
+- **Remaining:** the template's Clear Recent Searches item also has no explicit action and relies on `NSSearchField`'s tag handling; click it once in the shipped app to confirm and wire it if it does nothing. UX-03's checkable search-menu items must build on this template.
+
+### BUG-26 Formatted JSON can duplicate the message
+
+- **Pull request:** #112 · branch `codex/json-inspector-duplication`
+- **Implemented scope:** `inspectorLines` now splices on the raw header when it ends with the parsed message, otherwise on its ANSI-stripped visible form, so a raw header ending in a reset escape no longer produces a second copy of the message. A host header unrelated to the message keeps the separate formatted line, and `Copy Entry` and raw export are unchanged.
+- **Verification:** `testPrettyInspectorSplicesAnANSIRawHeaderWithoutDuplicatingTheMessage` fails on main with two lines and now asserts one line with the visible header prefix and the formatted suffix, with `fullText` still returning the raw header; `testPrettyInspectorKeepsAnUnrelatedHostHeaderSeparate` pins the two-line form. Full suite 121 tests, 0 failures.
+- **Remaining:** none known; the “track the message range explicitly” alternative in the theme entry is unnecessary for this fix.
 
 ## Merged implementations
 
@@ -101,7 +174,7 @@ The full implementation design and validation live in each PR description. These
 
 - **Pull request:** #88
 - **Implemented scope:** The filter summary exposed the unknown-level dash, unfiltered exports used a misleading suffix, text-size menu items stayed enabled at clamps, and Save used the key window rather than its owner. Implement (a), (c), (d) and (f): Unclassified wording, -export.log versus -filtered.log, explicit size-validation flags, and a weak host-window closure for sheets and alerts. Items (b) and (e), rate grammar and formatted footer counts, are implemented with VIS-06; no BUG-16 work remains separately open.
-- **Follow-ups and caveats:** The "Unclassified" wording duplicates the VoiceOver name kept private inside LogViewerUI, so a rename must touch both. View > Actual Text Size is now disabled at 1x. `FileLogView.hostWindow` defaults to `{ nil }` so view tests and previews compile; the panels then run standalone.
+- **Follow-ups and caveats:** The "Unclassified" wording duplicates the VoiceOver name kept private inside LogViewerUI, so a rename must touch both; one internal `LogLevel.diagnosticName` shared by the accessibility label and the filter description would remove the duplication. View > Actual Text Size is now disabled at 1x. `FileLogView.hostWindow` defaults to `{ nil }` so view tests and previews compile; the panels then run standalone.
 
 ### BUG-17 Bound regex highlighting and projection evaluation
 
@@ -163,6 +236,48 @@ The full implementation design and validation live in each PR description. These
 - **Implemented scope:** Linux Foundation before Swift 6 lacks TimeZone.gmt, so the declared Swift 5.9 core did not build. Validate civil components directly for dayLabel and add a digest-pinned Swift 5.9 Linux container job. This fully covers the proposal without raising the language mode or changing the Zurich parsing default.
 - **Follow-ups and caveats:** The new job pulls a container of about 1 GB on every push and PR. Branch protection does not list "Core tests (Linux, Swift 5.9)" yet. Updating to a later 5.9 image needs the digest looked up again by hand.
 
+### BUG-15 Copy evicted context truthfully
+
+- **Pull request:** #97
+- **Implemented scope:** `LogCopyCoordinator.copyContext` takes the clicked `LogEntry`. A retained ID keeps the +/-5 window; an evicted ID is copied first, followed by its surviving successors up to five IDs later; a missing ID inside the retained range returns nil and `FileLogView` beeps. This fully covers the proposal.
+- **Follow-ups and caveats:** The successor rule assumes consecutive capture IDs, documented on the method. `rowsAreCurrent` still ignores `revision` (LIB-04); passing the captured entry covers a menu left open across a publication, but the action can still be enabled while rows lag.
+
+### FEAT-02 Show only this thread
+
+- **Pull request:** #100
+- **Implemented scope:** `LogQuery.thread`, matched exactly and included in `==`, `isEmpty` and a shared `matchesFields(_:)` used by `matches` and both projection branches; `LogEntryList.onFilterThread` and a Show Only This Thread row action; inspector Filter Thread and a selectable thread label; a removable thread chip, `filterDescription` and `resetFilters` support. This fully covers the proposal.
+- **Follow-ups and caveats:** The chip reserves up to 120 pt next to the logger field, so the second controls row is tight at the 655 pt window minimum. FEAT-01's `minimumID` must route through `matchesFields` when it lands.
+
+### VIS-04 Inspector root cause and logger contrast
+
+- **Pull request:** #103
+- **Implemented scope:** The root cause is a callout with primary text, a 3 pt leading error rule and a 14% error accent fill; the inspector logger uses the theme's information text. Contrast tests pin the rule at 3:1 and the text at 4.5:1 in both appearances. Proposal items 1 and 2 are covered.
+- **Follow-ups and caveats:** Item 4 (optional `MemphisPalette.metadata(_:)` and `statusText(_:)` tokens) remains open as VIS-18. The footer path was removed by VIS-06.
+
+### PERF-17 Compute date separators in one pass
+
+- **Pull request:** #96
+- **Implemented scope:** `LogEntryList` resolved each row's separator by walking backwards through earlier entries, which is quadratic in a long run of undated rows. `LogDateSeparators.separators(_:)` computes the separator map once per list build in one forward pass; rows look it up by entry ID. This fully covers the finding.
+- **Follow-ups and caveats:** The helper is internal to `LogViewerUI`. It scans every entry once per body evaluation, so a body that changes often still pays O(n); PERF-01's body-invalidation work would remove that.
+
+### UX-04 Solo levels and apply severity presets
+
+- **Pull request:** #111
+- **Implemented scope:** A pure, tested `LogLevelSelection` (`solo` and `atLeast`), Option-click solo with a second click restoring every level, a per-pill context menu (Show Only, Show and More Severe, Show All Levels) mirrored by named accessibility actions, and View > Levels presets on Cmd-1…Cmd-5 plus Clear Filters on Cmd-6 routed through `LogViewState` request counters. `atLeast` excludes `.unknown`.
+- **Follow-ups and caveats:** The status-bar “Filtered · Clear” chip from the original proposal is not included; Clear Filters is a menu command. `NSEvent.modifierFlags` inside the Button action carries the Option click; verify with a real click.
+
+### VIS-12 Make the meter react at normal rates
+
+- **Pull request:** #113
+- **Implemented scope:** `BopMeter.level(forRate:)` maps logarithmically (0 at rest, about 0.35 at 1/s, about 0.59 at 10/s, 1 at 200/s and above); the bars pulse from the publication counter instead of a free-running `TimelineView`; light-mode bar and live-tail colors replace the dark-only aqua and yellow; the rate label shows one decimal below ten entries/s and pluralizes on the rounded value.
+- **Follow-ups and caveats:** The opt-in Dock-badge idea in the original entry remains open (FEAT-05).
+
+### UX-11 Report match wraps, match position, copies and saves
+
+- **Pull request:** #114
+- **Implemented scope (parts 1-3):** `LogMatchNavigation.Step` with `id`, `wrapped`, 1-based `position` and `total`; `step(in:from:forward:)` with `adjacentID` delegating to it; “3 of 17” beside the search options; a `BopToast` plus VoiceOver announcement when a find wraps; `NSSound.beep()` for no match or an invalid pattern; a lone match returns itself without a wrap.
+- **Follow-ups and caveats:** Part 4 (copy and save confirmations through a `CopyOutcome`) remains open; see the UX-11 theme entry.
+
 ## Correctness
 
 ### BUG-07 Discover custom and dual Homebrew service prefixes
@@ -174,7 +289,7 @@ The full implementation design and validation live in each PR description. These
 - **Proposal:** Extend #85's discovery to an explicit custom prefix and both marked standard installations. Deduplicate installations and destinations, and disambiguate titles, which are location IDs, so every displayed title stays unique. Preserve separate Homebrew Build Logs (`~/Library/Logs/Homebrew`) and Homebrew Services (`var/log`) destinations and availability-only rows. The service paths are Redis `var/log/redis.log`, PHP-FPM `var/log/php-fpm.log`, NGINX `var/log/nginx/error.log`, RabbitMQ `var/log/rabbitmq` (`std_out.log` and `std_error.log`), and MySQL `var/mysql/<hostname>.err`; MySQL and NGINX service blocks declare no log path, and NGINX's compiled default is expected rather than verified. PostgreSQL searches newest existing `postgresql@NN.log` for NN in 13...20, then legacy `postgres.log`.
 - **Verification:** Extend `testCrashReportsServiceLogsAndDeveloperFoldersAppearByAvailability` with a custom prefix and simultaneous `opt/homebrew/bin/brew` and `usr/local/bin/brew`, each holding distinct logs; assert both appear and titles are unique. Preserve #85's @16/@17 newest-version selection, `.apps` file/folder destinations, no Redis from build logs alone, and no `/usr/local/var/log` service label without the brew marker.
 - **Risks:** GUI launch environment may not contain HOMEBREW_PREFIX; define the configuration source rather than assuming shell startup files are read. PostgreSQL @21 will need a range update; the folder row covers it until then.
-- **Related work:** Extend #85 without repeating the completed standard-prefix fix.
+- **Related work:** Extend #85 without repeating the completed standard-prefix fix. GPT-03 notes that titles are the location IDs, so this entry must keep titles unique or move identity to the destination path.
 
 ### BUG-11 Measure and conditionally optimize logger-only filtering
 
@@ -186,17 +301,6 @@ The full implementation design and validation live in each PR description. These
 - **Verification:** Keep `LogLoggerQueryTests`: `com.example.IndexService` matches `index`, `INDEX` and `IndexS`; `com.example.Worker` does not; exact matching is case-sensitive. The table passes under the default locale and does not itself reproduce the old bug. Reproduce with both macOS language AND region Turkish: `-AppleLanguages '(tr-TR)' -AppleLocale tr_TR`; region alone does not reproduce it. A Darwin-only explicit `tr_TR` comparison being nil documents the avoided API; compare logger-only cold timings and public/projection equivalence.
 - **Risks:** A fast path in one branch alone would diverge from `LogQuery.matches`. Turkish or Azerbaijani localized I folding was the correctness problem, already covered by #84.
 - **Related work:** PERF-15 shares the text literal matcher; UX-14 exposes exact/contains semantics.
-
-### BUG-12 Level aliases and identifier suffixes classify line-start prose
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogViewerCore/LogEntry.swift:372-377` (`levelPrefix`), `:383-387` (`prefixedLevel`), `:8-17` (`LogLevel(token:)`), `:364-370` (`guessExceptionLevel`).
-- **Problem:** `levelPrefix` accepts a line-start token in any case followed only by `\b`, including the English-word aliases `CRIT`, `CRITICAL`, `ALERT`, `EMERG`, `SEVERE`, `NOTICE`, `FINE`, `FINER`, `FINEST`, `CONFIG` and `VERBOSE`. Verified: "Critical section entered in 3 ms", "Alert sent to on-call rotation" and "Severe weather API returned 200" become ERROR; "Config reloaded from /etc/app.yaml" and "Fine-grained locking enabled" (`-` satisfies `\b`) become DEBUG; "Info.plist was modified" becomes INFO. At 683f119, `guessExceptionLevel` also lowercased the leading identifier, making "Terror alert raised" (verified) and names such as "onError called" ERROR. BUG-01 #73 fixes case-sensitive throwable suffix recognition; retain the bare-alias and delimiter work here, and check uppercase-first semantics against #73.
-- **Impact:** False ERROR rows in plain-text logs show under the error filter and inflate the error count; the CONFIG, FINE and NOTICE misfiles are milder.
-- **Proposal:** Leave timestamped and bracketed forms alone (`[alert] x`, `2026-11-30 10:00:00 Critical x`). For a bare token (capture group at offset 0), check in Swift after the match: the next character must be end of line, whitespace, `:`, `]`, `|` or `)`, and an English-word alias counts only in capitals or before `:`, `]` or `|`. Canonical tokens (`TRACE`, `DEBUG`, `INFO`, `WARN`, `WARNING`, `ERROR`, `FATAL`) and `ERR`, `WRN`, `DBG`, `INF` keep any case. In `guessExceptionLevel`, compare the original-case suffixes `Exception`, `Error` and `Throwable`, and require an uppercase first letter.
-- **Verification:** In `LogLevelDetectionTests`, write first: the six prose lines, "Terror alert raised" and "onError called" give `.unknown`; "CRITICAL disk full", "Critical: disk full", "[alert] x", "2026-11-30 10:00:00 Critical x" and "ValueError: bad" keep their levels. All existing cases stay green, notably "Warning: mixed", "WARN - dashed", "ERROR| piped", "trace followed by space" and "error message here".
-- **Risks:** Mixed-case alias lines without a delimiter ("Critical error in X") and canonical tokens before `-` ("ERROR-42 failed") lose their level; the fixture table makes the trade-off explicit.
-- **Related work:** FEAT-09 owns parser expansion; BUG-01 #73 covers case-sensitive throwable suffixes, leaving alias/delimiter heuristics here.
 
 ### BUG-13 Atomic rewrites replay the whole file into history
 
@@ -219,18 +323,7 @@ The full implementation design and validation live in each PR description. These
 - **Verification:** Inject a `readChunk` that throws for the first `FileHandle` once a flag is set; match it by object identity and keep a strong reference, because descriptor numbers are reused. Write first: (1) rename plus a new file: polls 1 to 3 throw, poll 4 returns `startsNewFile` with the new lines; (2) same file plus `next\n`: poll 4 returns `["next"]`, poll 5 returns `[]`; (3) path removed: after three throws, a poll returns `waitingForFile`. `testReadFailureAfterChunkRetriesFromLastPublishedOffset`, `testReplacementBOMRollsBackWhenReadFails` and `testReplacementReadFailureDoesNotConsumeBoundary` stay green.
 - **Risks:** Reattaching at the old offset without the anchor check could skip or duplicate bytes, so land this after BUG-13. `anchorMatches` and `historyStart` bypass `readChunk`, so injected tests cover only `read()`; try one real SMB disconnect by hand.
 - **Related work:** BUG-13 anchor adoption precedes descriptor recovery; FUN-04 carries rotation and read-interruption boundaries.
-- **Earlier backlog context:** A path that is a directory, a permission failure or another persistent error is retried on the same 350 ms cadence forever. Keep automatic recovery, but use bounded exponential backoff for unchanged failures and reset immediately when the file identity or error changes.
-
-### BUG-15 Copy Surrounding Entries silently copies nothing after eviction
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogBop/FileLogView.swift:360-363` (`copyContext` uses `session.entries`), `:370` (`rowsAreCurrent`), `Sources/LogBop/LogCopyCoordinator.swift:54-62` (`copyContext(around:in:)`), `Sources/LogViewerUI/LogFilter.swift:49-51` (`isApplied` without `revision`), `Sources/LogViewerCore/LogEntry.swift:342-362` (`LogAccumulator.trim`).
-- **Problem:** The clicked row comes from `filter.entries`, but Copy Surrounding Entries looks its ID up in the latest `session.entries` and gets nil when it is gone. Two windows allow that: `rowsAreCurrent` ignores `revision`, so the item stays enabled while the displayed rows lag a publication (a non-empty query re-runs the projection after each one), and a context menu left open across a publication keeps offering its row under any query. At the 40,000-entry cap, `trim` drops about 4,000 of the oldest entries at once (excess over 10%), and the byte budget trims to 90%. Scenario: in a busy log at the cap you scroll to the oldest rows and choose Copy Surrounding Entries on one as a publication evicts it; nothing is copied and nothing says so. Copy Entry and Copy as JSON still work because they use the captured value.
-- **Impact:** You paste whatever was on the clipboard before, believing it is the context.
-- **Proposal:** Make `LogCopyCoordinator.copyContext(around:in:)` take the clicked `LogEntry`. If its ID is retained, keep today's window of 5 before and 5 after. If it is older than `entries.first`, copy it followed by the retained entries with `id <= entry.id + 5`; IDs in a capture are consecutive and eviction only removes the front, so these are its surviving successors, the same truncation the window applies at the start of history. Return nil only for a missing ID inside the retained range, and have `FileLogView.copyContext` call `NSSound.beep()` then. This beats resolving against the displayed projection because it also covers an open menu and needs no new `LogFilter` API.
-- **Verification:** In `LogCopyCoordinatorTests`, write first: retained IDs 10 to 20 (`row N`), clicked entry 7; the pasteboard must hold `row 7`, `row 10`, `row 11`, `row 12` (today: nil, unchanged pasteboard). Adapt `testContextUsesRetainedRowsAroundAnIDAndKeepsTheirOrder` to pass entries and keep its nil assertion for ID 13, which lies inside the retained range.
-- **Risks:** The successor rule assumes consecutive IDs; document it on the method, which only serves `FileLogSession` captures.
-- **Related work:** BUG-06 distinguishes displayed inspection from applied row actions; this action additionally reads live retained history.
+- **Earlier backlog context:** A path that is a directory, a permission failure or another persistent error is retried on the same 350 ms cadence forever; BUG-25 now owns the retry cadence and terminal state, while this entry owns reattaching a dead descriptor.
 
 ### BUG-17 Close regex guard gaps and reduce deadline overhead
 
@@ -247,6 +340,8 @@ The full implementation design and validation live in each PR description. These
 
 - **Measured mechanism:** `.reportProgress` aborted both `(a+)+b` on 64 `a`s and `^OK|(?:a|[a]a)+b` at a 50 ms deadline in the macOS experiment. The older 64-character run exceeding 20 s was unbounded; it does not describe #74. Linux corelibs remains unverified.
 
+- **Class-overlap evidence (2026-11-30):** overlapping character classes are another accepted family: `^([a-z]|[a])+$`, `^([a-c]|[a])+$` and `^(?:[a-z]|[a])+$` all pass `isSafe` and take about 0.52-0.74 s on a 24-character failing line, because `hasAmbiguousAlternation` only compares branch strings for prefix relationships and cannot see class overlap. This is further evidence for the documented decision to treat the deadline as the primary protection rather than reopen atom-wise overlap analysis.
+
 ### BUG-18 The regex guard rejects common safe patterns
 
 - **Severity:** medium · **Effort:** M
@@ -262,7 +357,7 @@ The full implementation design and validation live in each PR description. These
 
 - **Severity:** medium · **Effort:** S
 - **Where:** `Sources/LogBop/LogBop.swift:225-228` (`menuNeedsUpdate`), `:230-250` (recent population, probes `:233-235`), `:33-37` (Dock), `:285-288`; `Sources/LogBop/LogOpenRequest.swift:14-45`; `Sources/LogBop/RecentLogFiles.swift:13-15`; #90 extracts `RecentFilesMenu`.
-- **Problem:** Step 1 prevents recent-menu population during shortcut matching through `menuHasKeyEquivalent(_:for:target:action:) -> false`. Step 2 remains: opening either recent or Dock menu still resolves up to ten unopened paths on main (`resolvingSymlinksInPath`, `resourceValues`, `isReadableFile`, and potentially `URL(fileURLWithPath:)`). Local cost is well under a millisecond, but stale SMB/NFS/sshfs or autofs stats can block until mount timeout; an unmounted share fails fast with ENOENT.
+- **Problem:** Step 1 prevents recent-menu population during shortcut matching through `menuHasKeyEquivalent(_:for:target:action:) -> false`. Step 2 remains: opening either recent or Dock menu still resolves up to ten unopened paths on main (`resolvingSymlinksInPath`, `resourceValues`, `isReadableFile`, and potentially `URL(fileURLWithPath:)`). Local cost is well under a millisecond, but stale SMB/NFS/sshfs or autofs stats can block until mount timeout; an unmounted share fails fast with ENOENT. `RecentLogFiles.record` also resolves symlinks and reads resource values on the main actor when a file is opened, so the open path pays the same cost.
 - **Impact:** Recent and Dock menus can freeze the app on unreachable mounted volumes. Preserve step 1's protection for ⌘W, ⌘F, ⌘G, ⌘C, ⌘↓ and ⌘+ (File precedes Edit, View and Window; app-menu keys and ⌘O match first).
 - **Proposal:** Step 2 only: a main-actor availability cache refreshed by at most one detached probe on `NSApplication.didBecomeActiveNotification` and after record/remove/clear. Populate both menus without probes, from saved paths plus the cache. Unknown means available; retain hiding and “No Recent Files Available” for known-unavailable paths. A stale click still reaches `showUnavailableRecentFile`.
 - **Verification:** Building either menu must never invoke an injected counting availability probe. Keep the step-1 regression: a menu bar with File ▸ Open Recent and Edit ▸ Find (⌘F), synthetic ⌘F through `performKeyEquivalent(with:)`, zero probes. If headless matching fails, assert the delegate method directly and break in `menuNeedsUpdate` during real ⌘F. On stale SMB or sshfs, stop the server, press ⌘G and right-click the Dock icon.
@@ -289,6 +384,68 @@ The full implementation design and validation live in each PR description. These
 - **Verification:** Test retargeted links and links rotating independently; preserve the independent requested-path identity decision from UX-09.
 - **Risks:** Resolving all links would collapse independently retargetable sources.
 - **Existing identity decision:** Existing decision from the shared open path: window identity follows the requested standardized path, leaving independently retargetable symlinks independent. Reconcile location validation/help and recents with that decision rather than silently resolving all window keys. FEAT-07 adds explicit second views.
+
+### BUG-25 Read failures retry forever with no backoff or retry action
+
+- **Severity:** medium · **Effort:** M
+- **Where:** `Sources/LogBop/FileLogSession.swift` (`read` catch, `pollInterval` sleep, `Status.failed`)
+- **Problem:** A permanent read error (`EACCES`, an unsupported file type, a path that stays missing) is retried every 350 ms forever. The window shows "Read failed" with the message, but there is no backoff, no terminal state, and no way to dismiss it or retry on demand. A missing path is already reported separately as `waitingForFile`, so the spinning case is a real read failure.
+- **Impact:** A log left open after a permission change wakes the process at 350 ms indefinitely, and the user cannot tell a transient failure from a permanent one.
+- **Proposal:** Bound consecutive failures with exponential backoff (for example 350 ms up to 5 s), then move to a terminal failed state with a "Try Again" action that restarts `read()`. Keep `waitingForFile` out of the failure count, and clear the count on any successful poll.
+- **Verification:** Inject a throwing `readChunk`; assert the retry interval grows, a later success clears the state, and a terminal state is reachable with a retry action. Keep the rotation, truncation and waiting tests green.
+- **Risks:** Backoff delays recovery from a transient error; keep the first failure immediate and expose the retry action.
+- **Related work:** BUG-14 owns reattaching a dead held descriptor; this entry owns the retry cadence and the user-visible terminal state.
+
+### BUG-26 Formatted JSON can duplicate the message
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogText.swift` (`inspectorLines`), `Sources/LogViewerUI/LogEntryViews.swift` (Format JSON)
+- **Problem:** `inspectorLines` splices a formatted message only when `header.hasSuffix(entry.message)`. For a structured entry whose `originalHeader` is the raw line (ANSI escapes, an unknown level token, or non-canonical spacing), the raw header does not end with the parsed visible message, so the inspector shows `[header, formattedMessage] + details` and the message appears twice.
+- **Impact:** The Format JSON view duplicates the message for exactly the entries whose raw header differs from its parsed fields.
+- **Proposal:** Track the message range explicitly, or splice on the parsed header form when the visible header and raw header agree. Keep `Copy Entry` and raw export unchanged, and keep the documented two-line form for hosts that supply a raw header independent of the message.
+- **Verification:** Fixtures with ANSI in the header and with an unknown level token; assert the inspector lines contain the message exactly once.
+- **Risks:** Hosts that pass a raw header unrelated to the message must keep the separate formatted line.
+
+### BUG-27 The search menu's Recents item crashes the app
+
+- **Severity:** high · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogSearchField.swift:63-78` (`recentsMenu`), `:90-92` (`searched`).
+- **Problem:** the template gave the item tagged `NSSearchField.recentsMenuItemTag` the field's own target and action (`recents.target = field.target; recents.action = field.action`). Activating **Recents** in the search field's search menu sends `searched:` with the `NSMenuItem` as the sender; `searched` was declared `func searched(_ sender: NSSearchField)` and read `sender.stringValue`, which `NSMenuItem` does not implement. The app terminates with `NSInvalidArgumentException: -[NSMenuItem stringValue]: unrecognized selector`. `NSSearchField` only uses the template to construct its dynamic menu and manages the tagged items itself, so the wiring is wrong as well as fatal.
+- **Impact:** A reachable crash from the first-party search menu; no log data is lost, but the window closes.
+- **Proposal:** Do not wire the tagged items; let the field manage them. Make `searched` accept `Any` and ignore senders that are not a search field so no future sender can crash it. Add a regression test that activates the item and that the template's tagged items carry no action.
+- **Verification:** An out-of-tree AppKit probe that builds the same template and activates the item reports `action=Optional(searched:)`, no submenu, and the exact exception above. In the package, `testRecentsMenuTaggedItemsAreNotWiredToTheSearchAction` and `testSearchedUpdatesTheBindingForAFieldAndIgnoresOtherSenders` pin the fix; full suite green.
+- **Risks:** Removing the action changes what the Recents item does; confirm that recent searches still populate and that Clear Recent Searches still works. UX-03's checkable search-menu items must re-apply the template after any change.
+- **Related work:** UX-03 owns the search field's command handoff and its checkable menu items; this entry owns the crash and the template contract.
+
+### GPT-01 DEL and C1 controls are not treated as control sequences
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/ANSIText.swift` (`containsControlSequences`, `init`).
+- **Problem:** Only `0x1B` and C0 controls other than tab, LF and CR are stripped. DEL (`0x7F`) and C1 controls (`0x80`–`0x9F`) stay in the visible text, so a line carrying them can hide a level prefix, shift the fixed AEM offsets, or corrupt literal and regex search.
+- **Impact:** Rare in log files, but a terminal capture or a UTF-16-converted file can include them.
+- **Proposal:** Treat `0x7F` and `0x80`–`0x9F` as control bytes in `containsControlSequences` and skip them in `init`, matching the C0 rule. Keep tab, LF and CR visible.
+- **Verification:** `ANSITextTests`: a line with `0x7F` and `0x80` reports no visible text for them, keeps tab/LF/CR, and `visibleText` equals the expected string.
+- **Risks:** None known; C1 is unused in UTF-8 text but appears in some terminal captures.
+
+### GPT-02 The table grid style is not restored when another writer changes it
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogListRowSeparators.swift` (`GridStyle.restore`).
+- **Problem:** `restore` writes the saved style back only when `gridStyleMask` is empty. If another actor sets a grid style while LogBop’s override is installed, the table keeps that style after LogBop stops hiding the grid.
+- **Impact:** A host that toggles `gridStyleMask` while the list is mounted can leave the table styled unexpectedly.
+- **Proposal:** Track whether LogBop installed the override and restore the saved style whenever the marker dismantles, or restore unconditionally on that condition.
+- **Verification:** Extend `LogRowRenderingTests.testQuietRowsRestoreOriginalTableGridStyle` with a third table whose style changed while hidden.
+- **Risks:** Restoring when LogBop did not install the override would clobber a host’s style; gate on the stored original.
+
+### GPT-03 Location identity is the title
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/LogLocations.swift` (`var id: String { title }`), `Sources/LogBop/LogLocationsView.swift` (`ForEach(rows)`).
+- **Problem:** Titles are unique today, but BUG-07’s custom and dual Homebrew prefixes can produce two rows with the same service title, and `ForEach` would collapse them.
+- **Impact:** A missing or duplicated shortcut after BUG-07.
+- **Proposal:** Give `LogLocation` a stable identity (the destination path is the obvious candidate) while keeping the title as the display text, or make BUG-07’s titles unique by construction.
+- **Verification:** `LogLocationTests`: two locations with the same title in one group have distinct `id`s.
+- **Risks:** `id` is used for `ForEach` identity only; no public API dependency.
 
 ## Performance and stutter
 
@@ -366,13 +523,14 @@ per-window leak was found.
 
 - **Severity:** low · **Effort:** S
 - **Where:** `Sources/LogViewerUI/LogEntryList.swift:100-101` (`list(loggerWidth:)`), `:87-96` (`dateSeparator(for:)`, called per realized row at `:180`); `Sources/LogViewerUI/LogEntryViews.swift:78-81` (public `LogRow.init`), `:206-226` (`LogRow.Metrics`), `:166` (`timeColumn`); `Sources/LogViewerCore/LogEntry.swift:77-84` (`timeOfDay`), `:200-227` (`LogTimestamp.components`); `Sources/LogViewerCore/LogEntry+DayLabel.swift:5-8` (`dayLabel`).
-- **Problem:** (1) `entries.contains(where: \.isStructured)` runs on every list body and stops only at a structured entry, so plain-text logs (system.log, Chrome, Docker) pay an O(n) scan per publication, keystroke and resize frame. (2) `Metrics(textScale:)` calls `NSFont.preferredFont` three times and `NSString.size(withAttributes:)` twice per body, and the public `LogRow.init(entry:highlight:wrap:expanded:toggle:)` does so per row, a trap for library hosts. (3) `timeOfDay` runs an `NSRegularExpression` per realized structured row per render; `dayLabel` builds a `Date` only to validate. (4) `dateSeparator(for:)` iterates `entries[..<index].reversed()`, copying elements until it finds a dated one, so a dated row after a long undated run (AEM headers between long stretches of plain lines) rescans up to ~40,000 entries whenever it re-renders.
+- **Problem:** (1) `entries.contains(where: \.isStructured)` runs on every list body and stops only at a structured entry, so plain-text logs (system.log, Chrome, Docker) pay an O(n) scan per publication, keystroke and resize frame. (2) `Metrics(textScale:)` calls `NSFont.preferredFont` three times and `NSString.size(withAttributes:)` twice per body, and the public `LogRow.init(entry:highlight:wrap:expanded:toggle:)` does so per row, a trap for library hosts. (3) `timeOfDay` runs an `NSRegularExpression` per realized structured row per render; `dayLabel` builds a `Date` only to validate. (4) `dateSeparator(for:)` iterates `entries[..<index].reversed()`, copying elements until it finds a dated one, so a dated row after a long undated run (AEM headers between long stretches of plain lines) rescans up to ~40,000 entries whenever it re-renders. (5) `LogRow.body` recomputes `entry.significantDetailCount` and `entry.rootCause` for every realized row on every body evaluation, and `.help(entry.rootCause …)` evaluates it even when the help is never shown; a 400-line trace costs two detail scans per row per pass.
 - **Impact:** sub-millisecond to a few milliseconds per pass at 40,000 entries, multiplied by every rebuild; per-row text measurement for library hosts.
 - **Proposal:**
   1. `LogFilter` computes `containsStructuredEntries` whenever it assigns `result` (on main, once per publication, for the unfiltered path; in the detached scan for filtered results). `LogEntryList.init` gains `showsMetadata: Bool? = nil` (nil keeps today's derivation for library hosts); `FileLogView` passes the filter's value. Columns still follow the displayed rows.
   2. Cache `Metrics` in an internal lock-protected cache type (own file, like `LogRegexCache`, so the nonisolated public init can use it) keyed by the clamped scale and the three preferred point sizes.
   3. In `timeOfDay`, when `LogTimestamp.components` accepts the timestamp (19 or 23 bytes, every field validated), return `String(timestamp.dropFirst(11))`, else use the regex; the date part has no colon, so the regex match always starts at byte 11 and runs to the end. Use a new internal `LogTimestamp.isValid(_:)` in `dayLabel`.
   4. Move the lookup into a pure internal `LogDateSeparator.label(for:in:)` (own file) that finds the index with `LogProjection.lowerBound` and walks back by index, testing `entries[i].isStructured` in place before calling `dayLabel`. Semantics are unchanged; the scan stays O(gap) but reads one flag per skipped entry.
+  5. Compute `significantDetailCount` and `rootCause` once per entry when details change (or cache by entry ID and details count) and reuse them in the row; make the `.help` argument lazy.
 - **Verification:** `timeOfDay` equals the regex (kept as an internal oracle) for all LogEntryFidelityTests and LogTimestampTests timestamps plus generated valid and invalid AEM ones. `LogDateSeparator.label` matches today's results for dated, undated, filtered and first rows, and a `measure` block covers 40,000 undated entries followed by one dated entry. The `Metrics` cache returns fresh-measurement widths at scales 0.7, 1 and 2. LogFilterTests cover `containsStructuredEntries` for plain, mixed and filtered results.
 - **Risks:** a cache key that misses a font input returns stale widths; the timestamp shortcut applies only to the validated AEM shape.
 
@@ -515,20 +673,16 @@ per-window leak was found.
 - **Risks:** Solid error emphasis may be loud in error-heavy logs. VIS-03 and VIS-06 both edit `LogLevelFilter`; sequence their changes. Public theme types require README documentation.
 - **Related work:** FUN-13 extends the implemented theme for contrast, highlight and alternative palettes.
 
-### VIS-04 Inspector accents and the footer path fail contrast in light mode
+### VIS-18 Add optional metadata and status text tokens
 
-- **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerUI/LogEntryViews.swift:291-298` (root cause, `.orange` at 294), `:263-271` (inspector logger, `.teal` at 266), `:168` and `:186` (time and logger columns in `.secondary`), `:100-107` (date chip); `Sources/LogBop/FileLogView.swift:323-327` (footer path in `.tertiary`)
-- **Problem:** On the light panel the inspector's root cause in `.orange` is 1.89:1, so the most important line is the hardest to read; the inspector logger in `.teal` is about 2.2:1; the footer path in `.tertiary` is 1.86:1 (2.26:1 in dark). Orange and teal pass in dark mode (about 7.7 and 7.9:1). The `.secondary` metadata (time and logger 3.92:1, footer counts 3.83:1, date chips 3.86:1) is macOS's standard secondary label color, which misses 4.5:1 on near-white in every native app, so it is a lower priority.
-- **Impact:** In light mode you can barely read the root cause and logger of the selected entry.
-- **Proposal:**
-  1. Root cause: a callout with `.primary` text, the `scope` glyph and a 3 pt leading rule in the error text color (VIS-03's theme, `.red` until then) on the error accent at 14% (`.red.opacity(0.14)` before the theme). Keep `.lineLimit(2)`, selection and `.help`.
-  2. Inspector logger: `.secondary`, or the theme's info text color ((0,118,128) in light, aqua in dark) after VIS-03.
-  3. Footer path: VIS-06 removes it; if it stays, use `.secondary`.
-  4. Optional: `MemphisPalette.metadata(_:)` (ink at 70% over the light surface, (101,91,119), 6.1:1; white at 62% over the dark surface, (168,166,173), 7.4:1) for time and logger columns, date chips and trace details through the theme, and `statusText(_:)` (ink at 66% on the light panel, 5.1:1; white at 60% on the dark panel, 6.5:1). Selected rows fall back to `.secondary` via `@Environment(\.backgroundProminence)`.
-- **Verification:** Write contrast tests first (sRGB via `NSColor`): root-cause text on its fill ≥ 4.5 and the glyph ≥ 3.0 on the panel, in both appearances; each step 4 token ≥ 4.5. Re-capture viewer-aem-selected-*.png and check a selected row.
-- **Risks:** Custom tokens drift from native semantics and need care in selected rows. The live-tail dot is VIS-12.
-- **Related work:** UX-15 covers accessibility; VIS-06 removes the repeated footer path; VIS-03 supplies theme colors.
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogEntryViews.swift` (time and logger columns, date chip, expanded trace details), `Sources/LogBop/LogStatusBar.swift`, `Sources/LogViewerUI/LogViewerTheme.swift`
+- **Problem:** VIS-04 fixed the inspector root cause and logger, but the remaining metadata still uses `.secondary`: time and logger columns 3.92:1, date chips 3.86:1 and footer counts 3.83:1 on the near-white panel, below the usual 4.5:1 text minimum.
+- **Impact:** Secondary metadata is readable but weaker than the rest of the light UI.
+- **Proposal:** `MemphisPalette.metadata(_:)` (ink at 70% over the light surface, (101,91,119), 6.1:1; white at 62% over the dark surface, (168,166,173), 7.4:1) and `statusText(_:)` (ink at 66% on the light panel, 5.1:1; white at 60% on the dark panel, 6.5:1), exposed through the theme. Selected rows fall back to `.secondary` via `@Environment(\.backgroundProminence)`.
+- **Verification:** Contrast assertions for each token on the panel and list surface in both appearances; re-capture the viewer screenshots for selected and unselected rows.
+- **Risks:** Custom tokens drift from native semantics and need care in selected rows.
+- **Related work:** VIS-04 covers the inspector root cause and logger; UX-15 covers accessibility.
 
 ### VIS-05 ANSI colors are unreadable in light mode, and explicit color pairs lose their background
 
@@ -612,35 +766,16 @@ per-window leak was found.
 - **Risks:** Traffic-light legibility and drag regions over the art; pinned headers change scrolling.
 - **Related work:** VIS-15 retains the native/Memphis direction; UX-09 adds welcome recents.
 
-### VIS-12 The bop meter flatlines at normal rates, and live cues vanish in light mode
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogBop/BopMeter.swift:10` (`min(1, rate / 200)`), `:15` (`TimelineView`), `:28-31` (wave and bar height); `Sources/LogBop/FileLogView.swift:315-321` (shown above 0.5/s, `"%.0f entries/s"` at 317); `Sources/LogBop/LiveTailStrip.swift:12-23` (aqua dot, opacity 0.3 to 1)
-- **Problem:** Bars are `max(2, 10 * level * wave)` with the wave between 0.1 and 1.0, so every bar stays at the 2 pt floor up to 40 entries/s, also under Reduce Motion. At the live rates ANALYSIS measured (1-10 lines/s) the meter is four identical dashes, while the `TimelineView` re-evaluates it about 6.7 times a second (cheap, but pointless). In light mode the yellow and aqua bars are 1.14:1 and 1.36:1 on the panel, and the live-tail dot is 1.36:1, pulsing down to 1.12:1. The label reads '1 entries/s' between 0.5 and 1.5/s.
-- **Impact:** The app's signature playful element is dead in the common case and invisible in light mode.
-- **Proposal:**
-  1. `static func level(forRate rate: Double) -> Double`: 0 for rate ≤ 0, else `min(1, 0.25 + 0.75 * log1p(rate) / log1p(200))` (1/s ≈ 0.35, 10/s ≈ 0.59, 200/s = 1). The 0.25 floor keeps the meter visibly alive whenever it shows, which a plain log mapping (0.13 at 1/s) does not.
-  2. `BopMeter(rate:pulse:)` with `pulse = session.revision`: on `.onChange(of: pulse)`, set the bars to `level` times fixed per-bar factors (1.0, 0.8, 0.95, 0.7), then spring back to 30% of that (`.spring(response: 0.3, dampingFraction: 0.55)`). Delete the `TimelineView`; under Reduce Motion draw static bars at `level`.
-  3. Light mode: bars in VIS-03's light text colors ((196,20,110), (140,98,0), (0,118,128), (106,60,214)); dark mode keeps the bright palette. Live-tail dot: (0,118,128) in light and aqua in dark, pulsing between 0.45 and 1.0.
-  4. Label: `rate.formatted(.number.precision(.fractionLength(rate < 10 ? 1 : 0)))` plus " entries/s"; accessibility label "N entries per second".
-  An opt-in Dock badge for errors that arrive while LogBop is inactive is a separate change.
-- **Verification:** Write `BopMeterTests` first: move today's mapping into `level(forRate:)`, add the assertions and watch them fail (0.05 at 10/s), then change the formula: 0 at 0, above 0.3 at 1, above 0.5 at 10, exactly 1 at 200 and 10,000, monotonic over 0...500. Manual: `while true; do echo "INFO tick $(date)" >> /tmp/bop.log; sleep 0.2; done` bops visibly per publication; with Reduce Motion the bars stay static.
-- **Risks:** Keep animation outside the `List` and off under Reduce Motion. Publications arrive at most every 100 ms, so a short spring each stays cheap.
-- **Related work:** BopMeter has shipped; this entry fixes its common-rate mapping, contrast and event-driven feedback.
-- **Earlier delight context:** Implemented foundation: A tiny Memphis motif in the status bar that reacts quietly to the live entry rate, disabled under Reduce Motion.
-
 ### VIS-13 Stack traces render every frame alike
 
 - **Severity:** medium · **Effort:** M
 - **Where:** `Sources/LogViewerUI/LogText.swift:41-56` (`lines`); `Sources/LogViewerUI/LogEntryViews.swift:134-151` (expanded preview, up to 120 lines), `:302-309` (inspector body); `Sources/LogViewerCore/LogEntry.swift:101-130` (`rootCause`, `traceText`, `isTraceFrame`); `Sources/LogViewerUI/LogListFollowBridge.swift:61-68` (`TailLayout`)
+- **Implemented:** PR 1 (open PR #107) added `LogTraceLine` and per-line styling; see the open pull request section. Only PR 2 remains.
 - **Problem:** Expanded rows and the inspector draw every detail line alike (10 pt, secondary). In an AEM trace, 'java.lang.IllegalStateException: Payment gateway returned 502', 'at com.example.app.PaymentService.authorize(PaymentService.java:88)' and 'Caused by: java.net.SocketTimeoutException: Read timed out' look exactly like 'at org.apache.sling.engine.impl.SlingRequestProcessorImpl.processComponent(…)'. The core finds frames and the root cause (shown in the inspector and the toggle tooltip) but exposes no per-line classification.
 - **Impact:** Reading a 90-frame Sling or Spring trace means hunting for the two or three lines that matter.
-- **Proposal:**
-  1. Core, new `Sources/LogViewerCore/LogTraceLine.swift`: `public enum LogTraceLine: Equatable, Sendable { case exception, cause, appFrame, frameworkFrame, elided(Int), other }` and `public static func classify(_ line: String, frameworkPrefixes: [String] = defaultFrameworkPrefixes) -> LogTraceLine`. After indentation, `Caused by: ` or `Suppressed: ` is `.cause`. For an indented `at ` line (reuse `traceText` and `isTraceFrame`, made internal), take the text after `at `, cut at the first `(`, drop everything through the last `/` (`java.base/`, `app//`), then return `.frameworkFrame` if a prefix matches, else `.appFrame`. An indented `... N more` or `... N common frames omitted` is `.elided(N)`; a line whose clause before the first `:` ends in Exception, Error or Throwable is `.exception`; anything else is `.other`. Default prefixes: java., javax., jdk., sun., com.sun., kotlin., kotlinx., scala., org.apache., org.eclipse., org.osgi., org.springframework., io.netty., reactor., org.junit., plus com.adobe.granite. and com.day.cq. because AEM is LogBop's primary format.
-  2. PR 1: `LogText.lines` styles lines by kind: exception and cause semibold in the error text color (VIS-03's theme, `.red` until then), app frames `.primary`, framework frames secondary at 70% opacity. Copy, export and search are unchanged.
-  3. PR 2, row previews only: fold runs of three or more framework frames into "⋯ 37 framework frames", drawn as a link inside the same `Text` (which keeps cross-line selection) and handled by an `OpenURLAction` keyed by entry ID and run index. Never fold a run with a search hit, and add the fold state to `TailLayout`. The inspector stays unfolded.
-- **Verification:** Write `LogTraceLineTests` (Linux-safe) first: '\tat org.apache.sling.engine.impl.X.y(X.java:1)' and '\tat java.base/java.lang.Thread.run(Thread.java:833)' are `.frameworkFrame`; '\tat com.example.shop.Cart.add(Cart.java:42)' and '    at app//com.example.Foo.bar(Foo.java:1)' are `.appFrame`; 'Caused by: java.io.IOException: x' is `.cause`; '\t... 42 more' is `.elided(42)`; an unindented 'at foo' is `.other`; the IllegalStateException line is `.exception`. PR 2: [app, fw, fw, fw, app, fw] groups into [app, fold(3), app, fw], and a lone framework frame never folds.
-- **Risks:** Prefixes misclassify some code bases (Apache or Adobe developers), so keep them a parameter now and a setting later. Confirm on macOS 14 that links work in selectable `Text` before PR 2.
+- **Remaining scope (PR 2, row previews only):** fold runs of three or more framework frames into "⋯ 37 framework frames", drawn as a link inside the same `Text` (which keeps cross-line selection) and handled by an `OpenURLAction` keyed by entry ID and run index. Never fold a run with a search hit, and add the fold state to `TailLayout`. The inspector stays unfolded.
+- **Verification:** PR 2: [app, fw, fw, fw, app, fw] groups into [app, fold(3), app, fw], and a lone framework frame never folds.
+- **Risks:** Confirm on macOS 14 that links work in selectable `Text` before PR 2.
 - **Related work:** BUG-21 pins root-cause semantics; FUN-15 considers inline cause chips and auto-expansion.
 
 ### VIS-14 Move search and view controls into a unified toolbar
@@ -686,7 +821,7 @@ per-window leak was found.
 
 - **Severity:** low · **Effort:** S
 - **Where:** `Sources/LogViewerUI/LogEntryList.swift:101` (`showMetadata = entries.contains(where: \.isStructured)` in `list(loggerWidth:)`); `Sources/LogBop/FileLogView.swift:70` (passes `filter.entries`); `Sources/LogViewerUI/LogEntryViews.swift:109-120` (column branches)
-- **Problem:** `showMetadata` follows the displayed, filtered entries, so every row's layout flips when (a) the first AEM-format line arrives in a capture that held only plain lines (a process printing plain startup output before its logging framework starts), (b) a filter leaves only plain rows in a mixed file (a query matching only stdout lines, or only the `?` level) and again when it clears, or (c) retention evicts the last structured entry. A flip adds or removes the time (about 89 pt), level (38 pt) and logger (20% of the width) columns, moves messages about 355 pt at 1020 pt and rewraps wrapped rows.
+- **Problem:** `showMetadata` follows the displayed, filtered entries, so every row's layout flips when (a) the first AEM-format line arrives in a capture that held only plain lines (a process printing plain startup output before its logging framework starts), (b) a filter leaves only plain rows in a mixed file (a query matching only stdout lines, or only the `?` level) and again when it clears, or (c) retention evicts the last structured entry. A flip adds or removes the time (about 89 pt), level (38 pt) and logger (20% of the width) columns, moves messages about 355 pt at 1020 pt and rewraps wrapped rows. Even without a flip, a plain row in a structured capture reserves the blank time and logger columns: in the inspected 1020 pt window a structured message starts at x=823 while a plain message starts at x=464, so plain rows lose about 360 pt (36% of the list width). Stable columns and readable plain rows are in tension; the proposal below picks stability, so the waste is accepted unless a capture-level mode is added.
 - **Impact:** Rows jump sideways as you type or clear a query, and with follow paused, rows above the viewport change height, so you lose your place.
 - **Proposal:** Make the mode monotonic per capture inside `LogEntryList`, with no public API change:
   1. Detect with VIS-01's one-pass `LogRowColumns(entries)` (before VIS-01, with the existing structured check).
@@ -736,7 +871,7 @@ per-window leak was found.
 - **Proposal:** Core: add `public var excludedLoggers: Set<String> = []` (exact, case-sensitive) and `public var invertsText = false` to `LogQuery`, both in `==`; `isEmpty` also requires `excludedLoggers.isEmpty` but ignores `invertsText`, since inverted empty text is still empty. `matchesLogger` rejects excluded names, covering `matches` and the fast path. Text matching becomes `matchesSearchText(...) != invertsText` in `matches` and `LogProjection.matching`: grep -v semantics, hiding an entry when its header or any detail line matches. Inverted queries get no highlight (`requestedHighlight` nil, inspector highlight skipped). UI: a `≠` toggle after `.*` and `Aa` ("Hide matching entries"); Hide <shortLogger> in the row menu through a new optional `onHideLogger` on `LogEntryList.init` (default nil); Hide Logger in the inspector; a removable chip per excluded logger; `filterDescription` and `resetFilters` cover both. A logger facet popover (top loggers with counts) is a follow-up.
 - **Verification:** Core tests first: a characterisation test that `^(?!.*Noisy)` still matches a Noisy entry with a frame; `invertsText` hides header-only and detail-only matches, literal and regex; `excludedLoggers` is exact, case-sensitive and combines with an include logger; an incremental `LogProjection.update` applies both to appended entries and re-evaluates inversion when the last entry gains a matching detail; `isEmpty` and `==` cases.
 - **Risks:** `isEmpty` and `==` drive `LogFilter`'s synchronous path and the projection reset; the tests pin both. Other proposals add `LogQuery` fields (thread filter, clear display), so land them in sequence.
-- **Related work:** UX-14 exposes logger modes; FEAT-01 and FEAT-02 also change LogQuery equality/isEmpty and must land in sequence.
+- **Related work:** UX-14 exposes logger modes; FEAT-02 already added `thread` to LogQuery equality/isEmpty, and FEAT-01 still changes them.
 
 ### UX-03 Let the search field hand off to the results
 
@@ -749,19 +884,6 @@ per-window leak was found.
 - **Risks:** Recents and the clear button must keep working; returning false for `insertNewline:` preserves both. Focus transfer depends on bridge discovery; when it fails, leave focus alone.
 - **Related work:** BUG-06 owns inspector stability; UX-06 owns shared state/menu intents; UX-11 owns match feedback.
 - **Earlier backlog context:** Query and capture changes retain the prior rows until the new filtered result applies. Row actions and export use applied results; BUG-06 keeps the inspector on displayed results while a query is pending. Native recents and Escape handling keep field actions within the search field. Verify this on a long live capture and under keyboard navigation. Keep exact/contains logger matching discoverable in the toolbar.
-
-### UX-04 Solo a level, apply a severity threshold, clear filters anywhere
-
-- **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerUI/LogEntryViews.swift:31-62` (`levelButton`; `:39-41` only toggles); `Sources/LogBop/FileLogView.swift:178-179` (six pills), `:223`, `:233` (the only Reset Filters buttons), `:278-285` (`resetFilters`); `Sources/LogBop/LogBop.swift:307-320` (View menu; ⌘0 is Actual Text Size at `:320`).
-- **Problem:** Showing only errors takes five clicks (W, I, D, T, ?) and five more to undo; there is no "WARN and above". `resetFilters()` lives only in the invalid-regex and no-match states, so it disappears once any row matches. No menu command or shortcut changes levels.
-- **Impact:** Severity is the most frequent filter change; Console offers Errors and Faults, lnav `:set-min-log-level`.
-- **Proposal:** Core: a pure `LogLevelSelection` (own file): `solo(_:current:)` returns `[level]`, or all `LogLevel.allCases` when `current == [level]`; `atLeast(_:)` returns `Set(LogLevel.filterable.filter { $0 >= level })`, which excludes `.unknown`. UI: Option-click solos a pill (read `NSEvent.modifierFlags` in the plain `Button` action); each pill gets a context menu (Show Only <LEVEL>; Show <LEVEL> and More Severe, omitted for ERROR and ?; Show All Levels) mirrored by `accessibilityAction(named:)`. View > Levels presets: ⌘1 Errors, ⌘2 Warnings and Above, ⌘3 Info and Above, ⌘4 Debug and Above, ⌘5 All Levels. Prefer presets to the backlog's per-level toggles, because a threshold is the common need and one level is already one click on its pill; ⌘0 stays Actual Text Size. View > Clear Filters and a status-bar chip "Filtered · Clear", shown while `!query.isEmpty`, call `resetFilters()`. Until UX-06 moves the query into `LogViewState`, deliver presets as a request value on `LogViewState`, like `jumpRequest`.
-- **Verification:** `LogLevelSelection` tests first: solo from all levels; soloing the soloed level restores all six; solo from a partial set; `atLeast(.warn) == [.warn, .error]`; `atLeast(.trace)` is every filterable level without `.unknown`. Menu check: presets and Clear Filters carry their keys and are disabled without a log window. Manual: Option-click E twice; the chip resets text, logger and levels while rows show.
-- **Risks:** `LogLevelFilter` is public, so embedders gain Option-click solo (additive). Verify modifier detection with real clicks.
-- **Related work:** This replaces per-level ⌘1…⌘5 toggles with severity presets; UX-06 exposes the same intents to menus. FUN-09 owns the session count.
-- **Earlier backlog context:** The empty state names the active filters and provides a reset that preserves search-mode settings. Invalid syntax and complexity rejection get separate messages. An already opened file with no rows has its own state.
-- **Earlier delight context:** Superseded key assignment: ⌘1…⌘5 toggle levels, plus a session “bop count” of entries followed. UX-04 deliberately uses severity presets on ⌘1…⌘5 instead of toggles; FUN-09 owns the session count.
 
 ### UX-05 Step through errors without filtering
 
@@ -847,20 +969,15 @@ per-window leak was found.
 - **Risks:** With the default system setting, AppKit restores only after ⌥⌘Q, a logout with Reopen windows, or a crash, so welcome recents (UX-09) remain the everyday path. Restoration timing against `applicationDidFinishLaunching` and the frame autosave is a manual check.
 - **Related work:** UX-06 state ownership precedes filter restoration; UX-09 remains the everyday recent-file route.
 
-### UX-11 Confirm find wraps, match position, copies and saves
+### UX-11 Confirm copies and saves
 
 - **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerCore/LogMatchNavigation.swift:9-19` (wraps at `:14-18`, returns only an id); `Sources/LogBop/FileLogView.swift:126`, `:132-133` (silent returns), `:160-163` (copy task discarded), `:304` (only "N of M entries"), `:374-399` (only failures alert); `Sources/LogBop/LogCopyCoordinator.swift:16-37` (no outcome reported).
-- **Problem:** With 17 matches and the last one selected, ⌘G silently jumps to the first visible match, which reads like a scrolling glitch. No position ("3 of 17") is shown. ⌘G with an invalid regex or no result does not beep; the No matching entries overlay covers only the empty case. Copy Visible Entries formats up to 40,000 entries (32 MiB) in the background and never confirms, and a successful save is silent.
+- **Where:** `Sources/LogBop/LogCopyCoordinator.swift:16-37` (no outcome reported); `Sources/LogBop/FileLogView.swift` (`copyEntries` and `save` discard the task).
+- **Problem:** Copy Visible Entries formats up to 40,000 entries (32 MiB) in the background and never confirms, and a successful save is silent.
 - **Impact:** These are "did that work?" moments, and VoiceOver users get no feedback at all.
-- **Proposal:**
-  1. Core: `public struct LogMatchStep: Equatable, Sendable` with `id`, `wrapped`, 1-based `position` and `total` (own file), and `LogMatchNavigation.step(in:from:forward:) -> LogMatchStep?`; `adjacentID` becomes `step(...)?.id`. `wrapped` is true moving forward from the last match or from a selection newer than every match, mirrored backward; a nil selection never wraps.
-  2. App: `BopToast` (own file): a small ink capsule with an accent stroke and an SF Symbol, one at a time, gone after about 1.2 s, opacity-only under Reduce Motion, no buttons (an auto-dismissing control is hard to reach), plus `AccessibilityNotification.Announcement(text).post()`.
-  3. `requestMatch`: toast and announce "Wrapped to first match" or "Wrapped to last match"; `NSSound.beep()` for no match or an invalid query. While the query has text, show "3 of 17" after `Aa` when the selection is a match, else "17 matches" (after a query change the selection can sit outside the rows).
-  4. `copy(format:)` returns `Task<CopyOutcome, Never>` with `.copied(characters:)`, `.superseded` (a newer or native copy won) and `.nothing`. Copy Visible and Copy Surrounding toast "Copied 312 entries"; a successful save toasts "Saved app-filtered.log"; a single-entry ⌘C stays quiet.
-  Ship 1 to 3 first, then 4.
-- **Verification:** `LogMatchNavigationTests` with ids [2, 5, 9, 14]: from 14 forward gives 2, wrapped, 1 of 4; from 5 forward gives 9, not wrapped, 3 of 4; from 99 forward wraps; from 2 backward gives 14, wrapped; an empty list gives nil; the existing `adjacentID` tests pass unchanged. `LogCopyCoordinatorTests`: in the newest-window test the older copy reports `.superseded` and the newer `.copied(characters: 24)`; the native-copy test reports `.superseded` (the bare `await task.value` lines become assertions). Manual: ⌘G past the last match shows one toast and VoiceOver speaks it.
-- **Risks:** Keep the toast clear of the inspector splitter, the Jump to Latest button and the live-tail strip; announce only wraps so rapid ⌘G does not queue speech.
+- **Proposal:** `copy(format:)` returns `Task<CopyOutcome, Never>` with `.copied(characters:)`, `.superseded` (a newer or native copy won) and `.nothing`. Copy Visible and Copy Surrounding toast "Copied 312 entries"; a successful save toasts "Saved app-filtered.log"; a single-entry ⌘C stays quiet. Parts 1-3 (match step, position, wrap toast, beep) shipped in #114.
+- **Verification:** `LogCopyCoordinatorTests`: the newest-window test reports `.superseded` for the older copy and `.copied(characters: 24)` for the newer; the native-copy test reports `.superseded` (the bare `await task.value` lines become assertions).
+- **Risks:** Keep the toast clear of the inspector splitter, the Jump to Latest button and the live-tail strip.
 - **Related work:** VIS-07 shares the match count/position UI; UX-15 covers accessible announcements.
 
 ### UX-12 Open rotated logs and folders from Finder, the Dock and `open -a`
@@ -906,6 +1023,16 @@ per-window leak was found.
 - **Risks:** Live announcements and decorative animation must not overwhelm reading.
 - **Focus and row semantics:** Combine each row into one coherent VoiceOver announcement containing level, time, logger, message and trace count. Add a distinct keyboard focus indicator and a hover background/affordance for rows with traces (also requested by the old wide-controls item). Verify the native inspector splitter and row scale controls against large system text. VIS-15 preserves the wider native/Memphis foundation.
 
+### UX-17 Keep displayed rows usable while a query is pending
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/FileLogView.swift` (`entryList`, `.disabled(!rowsAreCurrent)`); `LogFilter.isApplied(_:captureID:)`
+- **Problem:** While a non-empty query is debounced or scanning, the entire list is disabled, including scrolling and VoiceOver traversal, even though the previously applied rows remain visible.
+- **Impact:** Typing a search freezes the result set for the 120 ms debounce plus the scan; keyboard and assistive-technology users cannot inspect retained matches during that window.
+- **Proposal:** Separate “do not act on stale rows” from “do not read them”: keep the list enabled, leave copy/export/context actions gated on applied rows as they already are, and confine the pending indication to the footer/overlay. If disabling must remain, restrict it to row actions rather than the whole scroll area.
+- **Verification:** Hosted test: type a non-empty query against a large capture and assert the previous rows stay scrollable and in the accessibility tree while `filter.isFiltering`; actions still no-op until the result applies. Manual VoiceOver pass.
+- **Risks:** Selection-driven follow pause and `selectedEntry` rely on `rowsAreCurrent`; keep those guards intact.
+
 ## Missing features
 
 ### FEAT-01 Clear Display (⌘K) and Insert Mark for live tails
@@ -919,23 +1046,8 @@ per-window leak was found.
   2. App: `LogViewState` holds `displayStartID` and `clearedAt`, with `clearDisplay(tailID:)` (tail ID + 1, or 0), `showEarlierEntries()` and `resetDisplayStart()`; FileLogView mirrors `displayStartID` into `query.minimumID`. Add View > Clear Display (⌘K) and Show Earlier Entries (⇧⌘K, enabled while cleared). Reset on a captureID change (a new capture restarts IDs at 0, so a stale bound hides everything) and in Reset Filters. Show a status chip "Cleared at 14:23:45 · Show Earlier" and the empty state "Display cleared. New entries appear here." Level pills keep counting retained history; Copy and Save Visible export only post-clear rows.
   3. Follow-up, Insert Mark (⇧⌘M): `LogViewState.marks` (`afterID`, `date`) reach `LogEntryList` through a new defaulted `markers: [LogListMarker] = []`. A realized row draws "Mark 1 · 14:23:45" above itself when `previousDisplayedID <= afterID < entry.id`, beside the date separator (`LogEntryViews.swift:100-108`); a mark with no later row shows in the status bar.
 - **Verification:** Core tests first: `minimumID` in `matches`, `==` and `isEmpty`; full and incremental projections; eviction below the bound; combination with text and levels. `LogViewStateTests` for clear, repeat clear and reset; unit-test marker placement across filtered gaps. Manual: ⌘K on a 40,000-row tail empties the list, arrivals follow, ⇧⌘K restores history.
-- **Risks:** A `minimumID` change takes the 120 ms query debounce and an async scan instead of `LogFilter`'s synchronous empty-query path (`LogFilter.swift:74-79`), so the list empties after a short delay; accept it rather than special-casing. FEAT-02 edits the same `LogQuery` members; land them in sequence.
+- **Risks:** A `minimumID` change takes the 120 ms query debounce and an async scan instead of `LogFilter`'s synchronous empty-query path (`LogFilter.swift:74-79`), so the list empties after a short delay; accept it rather than special-casing. FEAT-02 already added `thread` to the same `LogQuery` members; route `minimumID` through `matchesFields` too.
 - **Related work:** FEAT-14 bookmarks and FUN-20 pins attach to entries; Insert Mark records a moment between entries.
-
-### FEAT-02 Show only this thread
-
-- **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerCore/LogEntry.swift:140-187` (`AEMLogLine`, nested-bracket threads), `:403-474` (`LogQuery`); `Sources/LogViewerCore/LogProjection.swift:74-79` (literal branch); `Sources/LogViewerUI/LogEntryList.swift:73-85` (`contextMenu(for:)`); `Sources/LogViewerUI/LogEntryViews.swift:255-262`, `:273-278` (inspector thread label, Filter Logger); `Sources/LogBop/FileLogView.swift:180-197`, `:256-285`.
-- **Problem:** AEM puts the request into the thread, for example `[127.0.0.1 [1696851234567] GET /x HTTP/1.1]`, and concurrent requests interleave. Following one means typing that bracketed string into the search field, which takes over the search and also matches messages that mention the URL. The inspector's compact thread label is not selectable (only the logger label is), so copying it means selecting the bracketed span inside the header text below.
-- **Impact:** "What did this one request log?" is the most common AEM debugging question; Kibana and Splunk answer it with one click.
-- **Proposal:**
-  1. Core: add `public var thread = ""` to `LogQuery`, matched exactly (`thread.isEmpty || entry.thread == thread`) and included in `==` and `isEmpty`. Put the level, logger and thread checks in one internal `matchesFields(_:)` used by `matches` and by the literal branch of `LogProjection.matching`, so no later field is missed in one path.
-  2. UI: add `onFilterThread: ((String) -> Void)? = nil` to `LogEntryList.init` (source-compatible) and a row-menu item Show Only This Thread for structured entries with a non-empty thread. In the inspector, add Filter Thread beside Filter Logger and `.textSelection(.enabled)` on the thread label.
-  3. App: a removable chip "Thread: GET /x…" next to the logger field, middle-truncated with the full value in `.help`; add the thread to `filterDescription` and `resetFilters`.
-  Call it a thread filter, not a request filter: the millisecond token is the request start time, unique in practice but not guaranteed, and pool threads such as `FelixStartLevel` carry unrelated work.
-- **Verification:** Core tests first: exact match on a thread with nested brackets; plain entries excluded while active; `==` and `isEmpty`; an incremental projection over two interleaved request threads. Manual on an AEM fixture: the action lists exactly that request's entries, combines with a level filter, picks up live appends, and the chip's close button restores everything.
-- **Risks:** Collides with FEAT-01's `minimumID` in the same `LogQuery` members; land them in sequence and route both through `matchesFields`.
-- **Related work:** FUN-21 colors threads but does not filter them; FEAT-01 edits the same query members.
 
 ### FEAT-03 Select a range of entries: copy, ⌘A, elapsed time
 
@@ -953,20 +1065,12 @@ per-window leak was found.
 - **Risks:** Every selection consumer changes (inspector, find, Escape, `focusRequest` centering, follow pause), and a 40,000-ID set after ⌘A may cost main-thread time per publication; measure against ANALYSIS's ≈30 ms baseline. Moving the selection into `LogViewState` first lets menu commands read it.
 - **Related work:** FUN-16 retains Markdown, image sharing and Quick Look; FEAT-04 supplies civil-time arithmetic.
 
-### FEAT-04 Go to Time
+### FEAT-04 Go to Time — open in PR #110
 
 - **Severity:** medium · **Effort:** M
-- **Where:** `Sources/LogViewerCore/LogEntry.swift:132-135` (`date(in:)`, Zurich default), `:200-227` (fileprivate `LogTimestamp.components`), `:229-246` (`parse`); `Sources/LogViewerCore/LogEntry+DayLabel.swift:5-8`; `Sources/LogBop/FileLogView.swift:121-137` (`requestMatch`); `Sources/LogBop/LogBop.swift:300-305` (Find submenu).
-- **Problem:** A bug report quotes 14:23:45 and you scroll through up to 40,000 rows. The backlog item waits for time-zone semantics, but the target time almost always comes from the same log, so comparing the logged wall-clock fields needs no zone, the reasoning `dayLabel` already uses.
-- **Impact:** Reaching a quoted moment is slow; lnav's `:goto`, for one, accepts a time.
-- **Proposal:**
-  1. Core: `public static func civilMilliseconds(_ text: String) -> Int64?` on `LogTimestamp`, in LogEntry.swift beside `components`: milliseconds since 01.01.1970 00:00:00.000 as logged. Share the days-from-civil helper with `parse` without changing `parse`'s floating-point arithmetic.
-  2. `public enum LogTimeNavigation` (own file): `target(for:referenceTimestamp:) -> Int64?` accepts `HH:mm[:ss[.SSS]]`, `dd.MM.yyyy HH:mm[:ss[.SSS]]` and `yyyy-MM-dd[ T]HH:mm[:ss[.SSS]]`, taking a time-only input's day from the reference (nil without one). `firstID(atOrAfter:in:)` scans in file order, not by binary search, because logged times are not monotonic across threads or DST; a plain entry inherits the preceding structured entry's time.
-  3. App: Edit > Find > Go to Time… (⌘L) increments `session.goToTimeRequest`, like `findRequest`; a popover is prefilled with the selected, or newest structured, entry's `timeOfDay`. Return searches the displayed `filter.entries` and reuses `requestMatch`'s reveal (pause follow, select, bump `focusRequest`). Inline messages cover invalid input (with examples), no entry at or after the time (naming the newest), a target before trimmed history (select the first entry: "The earliest retained entry is 14:12:03; older entries were omitted."), and no parsed timestamps.
-- **Verification:** Core tests first: `civilMilliseconds` agrees with `parse` in a `TimeZone(secondsFromGMT: 0)` zone (not `.gmt`, see LIB-01) and rejects 31.04.2024; a table test of the grammar; `firstID` with interleaved plain entries, targets before and after the retained range, and a DST fall-back where the first occurrence in file order wins. Manual: 14:23 on an AEM fixture selects that day's first entry at or after 14:23:00.000.
-- **Risks:** Only AEM headers fill `timestamp`; ISO and Logback lines keep their time in the message until the backlog's `PrefixedLogLine` parser lands, so say so in the no-timestamps message. ⌘L may later suit Go to Line; the popover can then accept a line number.
-- **Related work:** FEAT-09 adds parsed timestamps for non-AEM formats and owns source time zones.
-- **Earlier backlog context:** Type a timestamp fragment and press a shortcut to jump to the first entry at or after it. Useful when a bug report quotes a time and the reader has 40,000 rows to cross; the earlier time-zone blocker applies to instant comparisons, while FEAT-04 removes it for comparisons of civil fields from the same log.
+- **Status:** open in PR #110; see Open implementation PRs.
+- **Constraints:** only AEM headers fill `timestamp`; ISO and Logback lines keep their time in the message until FEAT-09's parser lands, so the no-timestamps message must say so. ⌘L may later suit Go to Line; the sheet can then accept a line number. The reveal still uses `ScrollViewReader.scrollTo`; UX-01's index reveal replaces it.
+- **Earlier backlog context:** Type a timestamp fragment and press a shortcut to jump to the first entry at or after it. Useful when a bug report quotes a time and the reader has up to 40,000 rows to cross; the earlier time-zone blocker applies to instant comparisons, while FEAT-04 removes it for comparisons of civil fields from the same log.
 
 ### FEAT-05 Badge the Dock icon with errors you have not seen
 
@@ -1127,18 +1231,6 @@ per-window leak was found.
 
 ## Library and distribution
 
-### LIB-02 Edits to parsed `LogEntry` fields are ignored by `headerLine`, `fullText` and search
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogViewerCore/LogEntry.swift:37-49` (parsed fields, `originalHeader`, `levelToken`), `:86-92` (`fullText`, `headerLine`), `:298` (`.automatic` keeps `originalHeader`), `:466-469` (`matchesSearchText`); `Sources/LogViewerUI/LogText.swift:30-39`; `Sources/LogViewerUI/LogEntryViews.swift:160-163`.
-- **Problem:** `headerLine` returns `originalHeader ?? …`. Parse `09.10.2026 14:23:45.123 *INFO* [main] a.B token=SECRET` with `.automatic` and set `e.message = "token=[redacted]"`: the row shows the new message, but `e.fullText` (copy, export) still contains `token=SECRET`, `LogQuery(text: "SECRET").matches(e)` stays true, and the inspector shows the stale header. In `.aem` format an edited `level` still prints the old token, because `levelToken` is a `let`. `jsonString()` is fine: `LogEntryRecord` uses the parsed fields.
-- **Impact:** Library consumers get silently ignored edits, and a host that redacts before sharing leaks the original through copy, export and search.
-- **Proposal:** Keep the setters (restricting them breaks consumers' source) and make edits win. `timestamp`, `thread`, `logger`, `message` and `isStructured` get a `didSet` that sets `originalHeader = nil` when the value actually changed, so no-op assignments keep byte fidelity. `levelToken` becomes `public private(set) var`, and `level`'s `didSet` clears it and `originalHeader`. Observers do not run in `init`, and `LogAccumulator` mutates only `details` and `omittedDetailCount`, so parse fidelity and byte accounting are unchanged. Document on `headerLine`: the captured header until a parsed field changes, then one rebuilt from the fields.
-- **Verification:** `LogEntryFidelityTests` first: an edited `message` leaves no old text in `fullText`, no `LogQuery` match on it, and a `headerLine` ending in the new message; an edited `level` prints `*WARN*`; assigning an unchanged value on a header whose rebuilt form would differ (no space after `]`) keeps `fullText` byte-identical; untouched entries still round-trip.
-- **Risks:** Value semantics shift: synthesized `==` differs after an edit even when reverted. Note it in the type comment.
-- **Related work:** BUG-09 #83 covers JSON token fidelity; untouched captured headers retain their original text.
-- **Earlier backlog context:** AEM entries retain their original severity token, including aliases and unknown tokens. Automatic capture retains the original header. Copy and export use the captured text, including ANSI sequences, while the viewer renders ANSI styling. A byte-exact export from the original file would also need source ranges and line-ending information.
-
 ### LIB-03 `flush()` is documented for idle streams but permanently closes the entry
 
 - **Severity:** low · **Effort:** S
@@ -1149,17 +1241,6 @@ per-window leak was found.
 - **Verification:** Keep the rotation test; add one where a header and then, in a separate `append` without `flush`, a tab-indented frame yield one entry with the frame attached, in both formats.
 - **Risks:** None.
 - **Related work:** LIB-09 owns host integration and completion documentation.
-
-### LIB-04 `LogFilter` keeps stale rows when an update repeats the revision during a scan
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogViewerUI/LogFilter.swift:24-28` (`Input` without the source), `:44-46` (debounce seam), `:73` (source stored), `:96` (`guard scanTask == nil`), `:122` (`if self.input == current { return }`); `Sources/LogBop/FileLogSession.swift:166`; `README.md:34`.
-- **Problem:** `update(rows, revision: 1, …)` starts a scan. If the host calls `update(rows + [newMatch], revision: 1, …)` with the same query and capture while the detached projection runs, the source is stored but `startScan()` returns early, and after applying the first result the loop sees `input == current` and exits; `newMatch` stays missing until the next update. README.md:34 asks for ascending IDs and a new capture identifier, but never says the revision must change with the entries.
-- **Impact:** Embedders that reuse a revision get silently stale filtered rows.
-- **Proposal:** Fix the filter rather than only document it: a `private var updateSequence` incremented on every `update` and stored as `Input.sequence`, so `==` differs whenever a newer update arrived and the loop rescans the latest source. `revision` stays only for `isApplied(_:captureID:revision:)`. The app already changes the revision on every publication, so it gains no scans. Also document on `update` and in README.md:34 that the revision must change whenever the entries do.
-- **Verification:** Add an internal seam beside `waitForQueryDebounce`: `waitBeforeApplyingScan: @MainActor () async -> Void`, awaited after the detached projection returns. Test first: an immediate debounce and a gate that reports when reached; `update` with revision 1, wait for the gate, `update` again with revision 1 plus a matching row, release, and assert the row is in `filter.entries`. It fails on main and passes with the fix.
-- **Risks:** One extra incremental rescan when an update lands mid-scan; the seam is internal only.
-- **Related work:** LIB-09 owns ID, capture, revision and generation-gating guidance.
 
 ### LIB-05 Make capture epochs and trim bounds explicit
 
@@ -1659,6 +1740,156 @@ per-window leak was found.
 - **Verification:** Prototype a 3 pt deterministic hash stripe and verify mixed threads, both schemes and Differentiate Without Color.
 - **Risks:** Keep optional and distinguish coloring from FEAT-02 exact filtering.
 
+### FUN-22 Quote-ready rows, a first-error breath, and shareable excerpts
+
+- **Severity:** low · **Effort:** M
+- **Where:** Row columns, status bar, export actions
+- **Problem:** A row cannot be quoted by its source position, a quiet period gives no cue when the first error arrives, and sharing an excerpt means saving a file first.
+- **Impact:** Bug reports and triage lose useful context.
+- **Proposal:** (1) A tape counter: when the tail knows absolute source line numbers, show them in an optional column so a row can be quoted as "line 12,348". (2) A quiet "breath" in the status bar that reacts once to the first error after a quiet period, reduced-motion aware. (3) A shareable one-file excerpt (text or HTML) built from the selected rows and their surrounding context, with no network transfer.
+- **Verification:** Fixtures for line numbering across rotation and clipping; contrast and reduced-motion checks for the breath; a share test that writes the excerpt locally.
+- **Risks:** Line numbers need a source-range model (FEAT-10); keep the breath optional and quiet.
+
+### FUN-23 Error-density minimap over the retained window
+
+- **Severity:** low · **Effort:** M
+- **Where:** `LogEntryList` overlay, `LogBuffer.counts`/retained IDs
+- **Problem:** A 40,000-row history has no spatial map; finding the error cluster means scrolling or filtering.
+- **Impact:** Incidents are located by hand even though per-level counts are already retained.
+- **Proposal:** A 4 pt right-edge strip with one cell per time bucket over the retained ID range, colored by level density, plus click-to-jump and a hover tooltip (“14:23–14:24 · 37 ERROR”). This is distinct from FEAT-14’s optional ribbon and time-gap markers: it is a compact always-visible density map, not an event rail. Draw it as a non-hit-testing overlay so it never moves rows; honor reduced motion.
+- **Verification:** Pure bucket/count helper tests; jump behavior with follow paused and a filter active; contrast in both schemes; redraw cost at 40,000 entries.
+- **Risks:** Per-body drawing cost; keep the bucket count bounded and the mapping pure.
+
+### FUN-24 Fold repeated frames inside an expanded trace
+
+- **Severity:** low · **Effort:** M
+- **Where:** `LogRow` expanded preview, inspector raw entry
+- **Problem:** A stack trace can run to hundreds of near-identical frames; the expanded row or inspector becomes taller than the window while the interesting frames are at the ends.
+- **Impact:** Reading a trace takes repeated scrolling; search hits can hide far from view.
+- **Proposal:** Collapse runs of repeated frames to “… N more frames” between the first and last frames, reversible from the same disclosure. Keep the full details, Copy Entry output, match counts and export unchanged.
+- **Verification:** Fixture with 200 identical frames; chevron count and expansion state; a search hit inside a folded run remains highlighted when unfolded; copy fidelity.
+- **Risks:** Folding must be presentation-only; PERF-08 render budgets still apply to the unfolded content.
+
+### FUN-25 Column chooser for time, level, logger and thread
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogViewerUI.LogRowColumns`, `LogEntryList.init`, `LogViewState`
+- **Problem:** Columns are derived from the data (`metadata`/`levelAndMessage`/`message`) and cannot be hidden or extended; library hosts and users may want a thread column without a logger column, or metadata without time.
+- **Impact:** Dense service logs waste width on columns the reader does not use.
+- **Proposal:** A defaulted `columnSelection` on `LogEntryList` (time, level, logger, thread), persisted per window alongside wrap/text size in UX-10. Keep one shared alignment across mixed captures by deciding selection from the capture, not the filtered rows, so VIS-16’s stable-column rule still applies.
+- **Verification:** Unit-test the selection-to-columns mapping; hosted layout with mixed plain/AEM rows, narrow widths and all four columns on; persistence round-trip.
+- **Risks:** More combinations multiply layout tests; keep the default identical to today’s derived behaviour.
+
+### FUN-26 Quick Look for an entry
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` keyboard handling; a `QLPreviewPanel` host in `Sources/LogBop`.
+- **Problem:** Reading a long trace or JSON message means selecting the row and opening the inspector.
+- **Impact:** A native, delightful way to read one entry without leaving the list.
+- **Proposal:** Space (or Cmd-Y) opens `QLPreviewPanel` with the selected entry’s full text in a monospaced font; Escape closes it. Share one panel per window.
+- **Verification:** Manual: Space opens and closes the panel; the list selection and follow are unaffected.
+- **Risks:** `QLPreviewPanel` takes first responder; return focus to the table on close.
+
+### FUN-27 Time-gap chips
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` row overlays; `LogEntry.date(in:)`.
+- **Problem:** A quiet period in a busy log is often the incident, but nothing marks it.
+- **Impact:** Readers scroll past a three-minute gap that explains everything.
+- **Proposal:** When adjacent structured entries are more than a threshold apart (default 60 s, reduced-motion aware), draw a hairline “+3 min” marker between them without moving rows.
+- **Verification:** A fixture with a gap; the marker appears only above the threshold and disappears when the older entry is evicted.
+- **Risks:** Date parsing defaults to Zurich; use the source timestamp and a pure difference helper.
+
+### FUN-28 Drag a row out
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` row drag.
+- **Problem:** Sharing one entry means Copy Entry and then switching apps.
+- **Impact:** A standard macOS expectation for a text-heavy app.
+- **Proposal:** Drag a row to the Desktop or another app to export its full text, using `NSItemProvider` with the entry’s `fullText`.
+- **Verification:** Manual: drag to the Desktop creates a file; drag to a text editor inserts the entry.
+- **Risks:** Dragging must not conflict with the follow bridge’s scroll or the double-click toggle.
+
+### FUN-29 “Bop mark” bookmarks
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogViewState`, `LogEntryList`, the View menu.
+- **Problem:** FEAT-14’s full bookmark system is large; a lighter marker at the tail is often enough.
+- **Impact:** A quick “I was here” for a live tail.
+- **Proposal:** Cmd-B drops a reversible bookmark at the current tail; Cmd-Shift-B cycles marks. Lighter than full bookkeeping.
+- **Verification:** `LogViewStateTests` for the mark request; manual cycling with follow paused.
+- **Risks:** Keep marks in memory only until FEAT-14 lands.
+
+### CR-FUN-01 Open the log’s folder in Terminal
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/FileLogView.swift` actions menu; `Sources/LogBop/LogBop.swift` menu commands.
+- **Problem:** A developer reading a service log cannot open its folder in Terminal without Finder or retyping the path.
+- **Impact:** Small daily convenience win for the app’s core audience.
+- **Proposal:** An actions-menu item and ⌥⌘T that runs `open -a Terminal <log folder>`; fall back to Reveal in Finder when Terminal is absent.
+- **Verification:** A temporary log in a temporary folder opens Terminal there; the menu item is disabled without a log window.
+- **Risks:** Spawning a process from the app; keep it opt-in per click and document the command.
+
+### CR-FUN-02 Copy visible entries as CSV or a Markdown table
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/LogCopyCoordinator.swift`; the actions menu.
+- **Problem:** Bug reports need a small table of timestamp, level, logger and message; today the choices are full text or JSON.
+- **Impact:** Faster triage write-ups; FUN-16 defers Markdown until selection work lands, and CSV is unclaimed.
+- **Proposal:** Pure formatters with correct quoting/escaping, exposed through the actions menu for the displayed rows.
+- **Verification:** Fixtures with commas, quotes, newlines and pipes; compare the pasted text to the formatter’s output.
+- **Risks:** Large exports should stay on a worker; keep the format stable and documented.
+
+### CR-FUN-03 User-defined highlight rules
+
+- **Severity:** medium · **Effort:** M
+- **Where:** `Sources/LogViewerUI/LogText.swift`; a new rules store and settings UI.
+- **Problem:** Only the active search is highlighted. Recurring identifiers, URLs or error codes that a user always wants to spot have no persistent colour.
+- **Impact:** A real differentiator against Console; lnav and TablePlus both offer persistent highlights.
+- **Proposal:** Regex → colour rules persisted in `UserDefaults`, capped, applied in `LogText` beside search highlights, with reduced-motion-safe UI and a way to disable all rules.
+- **Verification:** Rule matching uses the same bounded evaluator as search; test ordering, caps, persistence and performance with many rules.
+- **Risks:** Main-thread cost multiplies with rule count; cap and measure before shipping.
+
+### CR-FUN-04 App Intents for Shortcuts
+
+- **Severity:** low · **Effort:** S
+- **Where:** New `AppIntents` target code in `Sources/LogBop`.
+- **Problem:** There is no Shortcuts/automation route into LogBop beyond `open -a`.
+- **Impact:** Modern macOS glue; power users can wire log opens into larger automations.
+- **Proposal:** `OpenLogIntent` with a file parameter and a `JumpToLatestIntent` for the key window.
+- **Verification:** Run both from the Shortcuts app; assert the file opens and the reveal happens.
+- **Risks:** App Intents need a stable target; keep the intents small.
+
+### CR-FUN-05 File info popover
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/LogStatusBar.swift`; a new popover.
+- **Problem:** Path, inode, modification date, followed offset and retained/dropped/clipped counts are not visible; FEAT-10 and FEAT-11 each propose part of this.
+- **Impact:** One click answers “what exactly am I following, and what did LogBop drop?”
+- **Proposal:** Clicking the status-bar size opens a popover with those fields and a Copy Path button.
+- **Verification:** Temporary files with known values; rotation and eviction update the popover.
+- **Risks:** Keep it local-only; do not expose the followed offset as a public contract.
+
+### CR-FUN-06 Quiet mode for presentations
+
+- **Severity:** low · **Effort:** S
+- **Where:** `BopMeter`, `LiveTailStrip`; a menu toggle.
+- **Problem:** The live animations are delightful in a meeting and distracting in a presentation.
+- **Impact:** A single toggle should suspend nonessential motion and honour Reduce Motion.
+- **Proposal:** A checkable Quiet Mode that hides the meter and stops the live-tail phase animation.
+- **Verification:** Reduced-motion and normal screenshots; the toggle persists for the session.
+- **Risks:** Do not suppress meaningful state; only animation.
+
+### CR-FUN-07 Elapsed-time gutter
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogRow`; a new pure formatter using FEAT-04’s civil time.
+- **Problem:** “How long since the previous entry?” is a common question and today needs subtraction in the reader’s head.
+- **Impact:** Burst and gap shape becomes visible without a full timeline.
+- **Proposal:** An optional per-row delta from the previous retained entry, DST-safe because it compares civil fields, hidden for plain entries with no inherited time.
+- **Verification:** Fixtures across a midnight crossing and the DST fall-back; copy and export unchanged.
+- **Risks:** Noisy in high-rate logs; keep it optional and off by default.
+
 ## Small papercuts
 
 ### LIB-06 Define Codable support for persisted entries
@@ -1701,6 +1932,14 @@ per-window leak was found.
 - **Verification:** Test invalid ICU syntax with inline warning and error text; keep syntax, complexity and too-slow messages distinct.
 - **Risks:** Avoid color-only feedback and do not conflate this with BUG-17 runtime interruption.
 
+### UX-19 Clear Recent Searches has no action
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogSearchField.swift:63-76` (`recentsMenu`), the item at `:71-73`.
+- **Problem:** The standard recents menu's `clearRecentsMenuItemTag` item has `action: nil` and no target. The AppKit header documents the tag but no default handler, so choosing Clear Recent Searches appears to do nothing.
+- **Impact:** A dead menu item in the one search menu users open.
+- **Proposal:** Give the item a target that clears the recents saved under `LogViewerSearchRecents`, or remove the item. Verify in a hosted field first; AppKit may handle the standard tag privately.
+- **Verification:** Host `LogSearchField`, submit two searches, open the recents menu, choose Clear Recent Searches, and assert the recents menu no longer lists them.
 ### BUG-23 Clarify zero-valued retained-level count keys
 
 - **Severity:** low · **Effort:** S
@@ -1720,6 +1959,76 @@ per-window leak was found.
 - **Proposal:** `LogFileTail.anchorMatches` subtracts `anchor.count` from `offset`; today `anchor.count <= offset` always holds, but the invariant is undocumented and an underflow would trap.
 - **Verification:** Document ownership and assert the internal invariant; exercise opening, rollback, BOM and replacement paths.
 - **Risks:** Use assertions only for this internal invariant, not external-input validation.
+
+### CR-BUG-01 `LogText.attributed` cache conflates highlight budgets
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogText.swift:30-40`, `CacheKey` at `:92-118`.
+- **Problem:** the cache key is `(raw, pattern, options, scheme)` and omits `budget`. A result produced with the 2 ms default can be returned to a caller that passed a generous budget (tests and hosts do this), and a generous result can be returned to a default-budget caller.
+- **Impact:** latent today because the app always uses the default; a host following `LogTextTests` can observe cut-off highlights it did not request, and budget tests become order-dependent.
+- **Proposal:** include a default-vs-custom budget class in the key, or skip the cache when `budget != highlightBudget`.
+- **Verification:** call `attributed` on the same text with the default budget and then a generous one; the second call must return every match.
+- **Risks:** none beyond a slightly larger key.
+
+### CR-BUG-02 `LogQuery.isEmpty` ignores `includeDetails`
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/LogEntry.swift:483`; `Sources/LogViewerUI/LogFilter.swift:74-79`.
+- **Problem:** `isEmpty` is `text.isEmpty && logger.isEmpty && levels.count == allCases.count`, and `LogFilter.update` uses it to choose the synchronous publish-source path. Changing only `includeDetails` never re-filters. Future fields will repeat the trap.
+- **Impact:** library hosts; no app control exposes `includeDetails` yet.
+- **Proposal:** include `includeDetails` in `isEmpty`, or add an internal `isIdentity` predicate used by `LogFilter`.
+- **Verification:** `LogFilterTests`: a source row that matches only in its details disappears when `includeDetails` becomes false.
+- **Risks:** `isEmpty` also drives `LogProjection`'s early return; keep the two definitions consistent.
+
+### CR-BUG-03 `LogProjection.evaluatedCount` is per-update, not total
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/LogProjection.swift:9,91`.
+- **Problem:** on an incremental update `candidates` is only the new tail, so `evaluatedCount` is the number scanned in that update, not the number behind the projection; the name implies a total.
+- **Impact:** diagnostics/API confusion; no UI reads it.
+- **Proposal:** document it as a per-update count, or accumulate a separate total.
+- **Verification:** assert the value after a full scan and after an incremental append.
+- **Risks:** none.
+
+### CR-BUG-04 `LogAccumulator.removeAll` inflates `droppedCount`
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/LogEntry.swift:389-390`.
+- **Problem:** `droppedCount` is documented as entries dropped from the front for the entry cap, but `removeAll()` adds every retained entry to it. A host reporting evictions after a clear is wrong.
+- **Impact:** diagnostics only.
+- **Proposal:** reset `droppedCount` in `removeAll` and/or expose a separate `clearedCount`; document the distinction.
+- **Verification:** append past the cap, clear, and assert the counter semantics a host would rely on.
+- **Risks:** a host may read `droppedCount` today; document the change.
+
+### CR-BUG-05 No bound on simultaneously expanded rows
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogEntryList.swift:20`; the expanded branch in `LogEntryViews.swift`.
+- **Problem:** `expanded` is an open `Set<LogEntry.ID>`. A host, or a future expand-all command, can insert tens of thousands of IDs; each realized row then renders up to 120 detail lines. There is no collapse-all either.
+- **Impact:** pathological memory/CPU in embedded use; no current app path reaches it.
+- **Proposal:** cap the set in `LogEntryList` (for example 25) or add a `collapseAll()` path; document the limit.
+- **Verification:** a host test that expands more than the cap and checks the rendered detail count; a collapse-all action test if added.
+- **Risks:** an arbitrary cap could surprise a host; document it as a UI limit, not a data limit.
+
+### CR-BUG-07 Give hosts a bounded public matcher
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/LogEntry.swift:519` (`LogQuery.matches`), `Sources/LogViewerCore/LogRegexEvaluator.swift`.
+- **Problem:** the public matcher remains unbounded by design (BUG-17 documents this), so a host that filters with it on a pathological regex can block its own thread; the projection's evaluator is internal.
+- **Impact:** library hosts do not get the same protection as the app.
+- **Proposal:** add a public bounded variant that reuses `LogRegexEvaluator` (matched / not matched / too slow) and document when to use it.
+- **Verification:** a host test with the measured `(a+)+b` pattern and a deadline; the app keeps its internal path unchanged.
+- **Risks:** public API growth; keep the unbounded `matches` for source compatibility.
+
+### BUG-28 Level counts can read 10% above the documented cap
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogAccumulator.trim`, `LogLevelFilter` help and accessibility value
+- **Problem:** `trim()` drops in chunks only when the excess exceeds `maximumEntries / 10`, so a capture can hold up to `maximumEntries + maximumEntries / 10` entries (44,000 at the app's 40,000 cap). The README says “about 40,000”, which is accurate, but the pill help and accessibility value expose the exact number without saying it is an approximation.
+- **Impact:** A user comparing the pill total with the documented cap sees a small discrepancy.
+- **Proposal:** Prefer wording over behaviour change: say “about N entries” in the pill help and keep the chunked amortized trim. If exactness matters more, drop the excess as soon as it appears and update the README and this document.
+- **Verification:** A `LogBuffer` test pins the exact maximum retained count for a small cap; a help-text test asserts the approximation wording.
+- **Risks:** Changing the trim changes retention behaviour documented in the README and above; the chunked trim is deliberate.
 
 ## Checked and dismissed
 
@@ -1773,7 +2082,7 @@ Claims refuted, overstated or already resolved are kept with their reasons to av
 - VIS-02: an inactive fill at 0.78 opacity gives (200,172,82). *That value is 75%; 78% over ink gives about (207,178,83). Ink contrast stays above 7.5:1 either way.*
 - VIS-03: pill capsules draw flat stroke tabs at their ends on screen. *Seen only in offscreen cacheDisplay renders, possibly a render artifact; strokeBorder is adopted regardless.*
 - VIS-03: row badge text is hard to read. *Primary text on the badge fills measures about 10-16:1; the defects are pill text contrast and fill salience.*
-- VIS-04: the .secondary time, logger and count text is an app-specific contrast failure. *It is macOS's standard secondaryLabelColor (about 3.8-3.9:1 on near-white in every native app); kept only as optional tokens.*
+- VIS-04: the .secondary time, logger and count text is an app-specific contrast failure. *It is macOS's standard secondaryLabelColor (about 3.8-3.9:1 on near-white in every native app); kept only as optional tokens. The inspector root cause and logger were fixed in #103; the remaining tokens are VIS-18.*
 - VIS-06: the status bar changes height on every poll during steady tailing. *Usually once per open; afterwards only on rotation, a missing file, an error, or a poll that fills the 8 x 64 KiB batch.*
 - VIS-06 and Opus note 4: format pill counts with compact-name notation ('1.2K', '40K'). *Locale-dependent: German and Swiss locales don't abbreviate thousands ('40’000'); replaced by a fixed compactCount formatter.*
 - VIS-08: defaultMinListRowHeight may not reach the NSTableView behind the List. *Resolved by Opus's experiment build: 20 pt rows and 28 instead of 23 visible rows at 1020 x 660.*
@@ -1803,7 +2112,7 @@ Claims refuted, overstated or already resolved are kept with their reasons to av
 - Earlier distribution note: public.log is not a standard UTI, so Finder may not offer LogBop for .log files *CoreTypes on this Mac exports public.log, and com.apple.log (.log) conforms to public.plain-text and public.log.*
 - Codex #14: with wrap off, long URLs, identifiers and aligned records remain unreadable (Medium) *Overstated: selecting the row shows the full line in the inspector and ⇧⌘W re-enables wrap; kept as a low-severity enhancement.*
 - FEAT-01 evidence: closing and reopening the window is a way to see only new entries. *Reopening re-reads up to 40,000 lines of history, so today there is no way at all.*
-- FEAT-02 verification: the thread cannot be copied from the inspector at all. *The inspector's selectable text area shows the full header line including [thread] (LogEntryViews.swift:302-309); only the compact thread label lacks text selection.*
+- FEAT-02 verification: the thread cannot be copied from the inspector at all. *The inspector's selectable text area shows the full header line including [thread] (LogEntryViews.swift:302-309); only the compact thread label lacks text selection. Resolved by #100, which makes the compact label selectable.*
 - FEAT-04 test idea: check civilMilliseconds against parse(_, timeZone: .gmt). *TimeZone.gmt does not exist in Linux Foundation before Swift 6 (LIB-01); use TimeZone(secondsFromGMT: 0).*
 - FEAT-05 (delight-dock-badge-unseen-errors): badge the Dock icon by default. *Opus note 20 and the backlog's default-off convention for delight items make it opt-in; constantly failing AEM logs would make an always-on badge noise.*
 - FEAT-05 (ux-error-badge): show '3 new errors' in the window subtitle. *LogWindow.subtitle already shows the parent folder path (LogBop.swift:357).*
@@ -1817,7 +2126,7 @@ Claims refuted, overstated or already resolved are kept with their reasons to av
 - LIB-02: jsonString() leaks the original header after a field edit. *jsonString encodes LogEntryRecord, built from the parsed fields (LogEntryRecord.swift:29-39), so it reflects edits.*
 - LIB-02: the inspector shows both the stale header and the new message. *LogText.inspectorLines (LogText.swift:30-39) shows only the stale header unless the edited message is JSON and shown formatted.*
 - LIB-03: reword LogBuffer.flush's documentation and the README's flush guidance, and add a public openEntry. *LogBuffer.flush has no doc comment and the README never mentions flush; entries.last already exposes the open entry, so openEntry would be API without a consumer.*
-- LIB-04: README.md:34 says only that the host supplies entries, a revision and a capture identifier. *It also asks for ascending IDs and a new capture identifier when history is replaced; only the revision rule is missing.*
+- LIB-04: README.md says only that the host supplies entries, a revision and a capture identifier. *It also asks for ascending IDs and a new capture identifier; the revision rule was added by open PR #101.*
 - FUN-02 (delight-novel-error-kinds): replacing digit runs plus all-hex tokens of 6 or more characters makes 0xdeadbeef and 0x1234abcd, and request UUIDs, normalize alike. *Per-character replacement yields #xdeadbeef versus #x#abcd, and UUID groups such as e89b become e#b; replaced by whole-token classification.*
 - FUN-05 (delight-live-edge-microfeedback): with wrapped or expanded rows you cannot tell at a glance whether the bottom row is the newest entry. *Overstated: while following, the bridge pins the last row and the follow toggle shows the state; when paused, the jump button appears.*
 - FUN-06 (delight-pinch-zoom-detents): snapping to 1.0 within plus or minus 0.04 lets text size return to 100%. *Fails from off-lattice bases (after the 0.7 clamp: 0.805, 0.926, 1.065); replaced by an integer step lattice.*
@@ -1828,3 +2137,18 @@ Claims refuted, overstated or already resolved are kept with their reasons to av
 - FUN-12 (delight-generative-cover-art): the fixed welcome art reads as wallpaper after the second launch. *Subjective; the welcome closes as soon as a log opens (LogBop.swift:184), so the art is seen only briefly.*
 - FUN-11 (delight-log-radio): capping output at 6 notes per second per window bounds the sound. *Several windows multiply the rate; the budget must be global across windows.*
 - FUN-09 (delight-liner-notes): session stats can count file replacements today. *startsNewFile never leaves FileLogWorker.poll (FileLogSession.swift:29-32), so no rotation signal reaches the session; it needs FUN-04's Update.replacement.*
+
+### Verified non-issues (2026-11-30 Codex review)
+
+- **Drag-to-open on log windows works.** `NSWindow.registerForDraggedTypes` makes the window a dragging destination, and AppKit’s default `NSDraggingDestination` implementation forwards the messages to the window delegate, which is `AppDelegate` and implements `draggingEntered`/`performDragOperation`. No change needed.
+- **ANSI colon SGR works.** `ANSIText` treats `:` and `;` as parameter separators, so `38:5:196` and `38:2:255:0:0` parse. Only the empty-colourspace form `38:2::R:G:B` is misread as `38:2:0:R:G`; rare enough to leave alone.
+- **CRLF is normalized for committed lines.** `fragmentText` drops a trailing CR; internal CRs are intentionally preserved (pinned by `testClippingPreservesValidUTF8PrefixAndInternalCarriageReturn`).
+- **Core fuzzing found no new correctness bugs.** 20,000 random literal searches matched Foundation exactly; 40 projection updates with growth, front eviction, query changes, levels and logger filters matched a brute-force reference. The only mismatch was the known zero-valued level-count key (BUG-23).
+- **`LogText.lines` is uncached.** Confirmed, and already covered by PERF-07 item 2; recorded here so the review is not mistaken for a new finding.
+
+### Verified non-issues (2026-11-30 GPT review)
+
+- **Plain rows in a mixed list reportedly lose the metadata columns.** Not reproduced: a component render of `LogRow(entry:columns:.metadata:)` for a plain entry reserves the full time, level and logger columns, and `LogRowColumns(entries)` returns `.metadata` when any entry is structured. The accessibility tree of a mixed capture reported the plain message at the leading inset, but a hosted list test could not reproduce it; treat it as an accessibility frame artifact until a screenshot pass settles it.
+- **`LogLevel(token:)` and literal search are locale-sensitive.** Disproved: `uppercased()` is locale independent, and `range(of:options:.caseInsensitive)` folds Unicode, not the Turkish locale. BUG-11 does not recur in those paths.
+- **Core property tests found no invariant violations.** Random chunkings of AEM, prefixed, continuation, blank and exception lines kept `LogAccumulator` IDs contiguous, `LogBuffer.counts` equal to the retained tally, and `LogProjection` equal to a brute-force reference.
+- **`LogText.attributed` cache key omits the highlight budget.** Confirmed: a result cut off at the 2 ms deadline is cached and reused by a later generous call. Cosmetic; BUG-17 already notes that cut-off results are cached.

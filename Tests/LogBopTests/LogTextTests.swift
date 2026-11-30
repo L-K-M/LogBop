@@ -122,4 +122,32 @@ final class LogTextTests: XCTestCase {
         XCTAssertNil(app.foregroundColor)
         XCTAssertNil(app.inlinePresentationIntent)
     }
+
+    /// A structured entry keeps its raw header, which can end in a reset
+    /// escape, so the raw header does not end with the parsed message. The
+    /// formatted message must still replace the message, not follow it.
+    func testPrettyInspectorSplicesAnANSIRawHeaderWithoutDuplicatingTheMessage() throws {
+        let message = #"{"b":2,"a":1}"#
+        let rawHeader = "\(escape)[31m09.10.2026 14:23:45.123 *ERROR* [main] a.B \(message)\(escape)[0m"
+        let entry = LogEntry(id: 0, timestamp: "09.10.2026 14:23:45.123", level: .error, thread: "main",
+                             logger: "a.B", message: message, details: [], isStructured: true,
+                             originalHeader: rawHeader, levelToken: "ERROR")
+        let formatted = try XCTUnwrap(LogJSON.prettyPrinted(message))
+
+        let lines = LogText.inspectorLines(for: entry, formattedMessage: formatted)
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertTrue(lines[0].hasPrefix("09.10.2026 14:23:45.123 *ERROR* [main] a.B "), lines[0])
+        XCTAssertTrue(lines[0].hasSuffix(formatted), lines[0])
+        XCTAssertEqual(entry.fullText, rawHeader)
+    }
+
+    /// A host can supply a raw header independent of the message; that header
+    /// stays on its own line beside the formatted message.
+    func testPrettyInspectorKeepsAnUnrelatedHostHeaderSeparate() throws {
+        let message = #"{"a":1}"#
+        let entry = LogEntry(id: 0, message: message, originalHeader: "custom header")
+        let formatted = try XCTUnwrap(LogJSON.prettyPrinted(message))
+
+        XCTAssertEqual(LogText.inspectorLines(for: entry, formattedMessage: formatted), ["custom header", formatted])
+    }
 }
