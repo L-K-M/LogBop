@@ -96,6 +96,9 @@ public struct LogRow: View {
     }
 
     public var body: some View {
+        // Trailing blank details stay in the entry but disclose nothing, so
+        // the chevron, its count and the double-click all use this count.
+        let traceLineCount = entry.significantDetailCount
         VStack(alignment: .leading, spacing: 2) {
             if let dateSeparator {
                 Text(dateSeparator)
@@ -118,14 +121,14 @@ public struct LogRow: View {
                     .font(metrics.font)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
-                if !entry.details.isEmpty {
+                if traceLineCount > 0 {
                     Button(action: toggle) {
-                        Label("\(entry.details.count)", systemImage: expanded ? "chevron.down" : "chevron.right")
+                        Label("\(traceLineCount)", systemImage: expanded ? "chevron.down" : "chevron.right")
                             .font(.caption)
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(entry.details.count) \(entry.details.count == 1 ? "line" : "lines")")
+                    .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(traceLineCount) \(traceLineCount == 1 ? "line" : "lines")")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("log-stack-trace-\(entry.id)")
                     .help(entry.rootCause ?? "Stack trace")
@@ -153,7 +156,7 @@ public struct LogRow: View {
         .padding(.vertical, 1)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if !entry.details.isEmpty { toggle() }
+            if traceLineCount > 0 { toggle() }
         })
     }
 
