@@ -155,9 +155,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let window = NSApp.keyWindow as? LogWindow
         switch menuItem.action {
-        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)),
-             #selector(increaseTextSize(_:)), #selector(decreaseTextSize(_:)), #selector(resetTextSize(_:)):
+        case #selector(find(_:)), #selector(findNext(_:)), #selector(findPrevious(_:)), #selector(jumpToLatest(_:)):
             return window != nil
+        case #selector(increaseTextSize(_:)):
+            return window?.viewState.canIncreaseTextSize == true
+        case #selector(decreaseTextSize(_:)):
+            return window?.viewState.canDecreaseTextSize == true
+        case #selector(resetTextSize(_:)):
+            return window?.viewState.isActualTextSize == false
         case #selector(toggleFollow(_:)):
             menuItem.state = window?.viewState.follow == true ? .on : .off
             return window != nil
@@ -359,7 +364,8 @@ private final class LogWindow: NSWindow {
         isReleasedWhenClosed = false
         registerForDraggedTypes([.fileURL])
         contentMinSize = NSSize(width: 655, height: 370)
-        contentView = NSHostingView(rootView: FileLogView(session: session, viewState: viewState))
+        contentView = NSHostingView(rootView: FileLogView(session: session, viewState: viewState,
+                                                          hostWindow: { [weak self] in self }))
     }
 
     func restoreOrPlace(cascadingFrom point: NSPoint?) -> NSPoint {

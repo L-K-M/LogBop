@@ -6,6 +6,10 @@ import SwiftUI
 struct FileLogView: View {
     let session: FileLogSession
     @Bindable var viewState: LogViewState
+    /// The window hosting this view, which owns the save panel and export
+    /// alerts. `NSApp.keyWindow` can be a different window, or none. Without
+    /// a host, as in previews and view tests, both run as standalone windows.
+    var hostWindow: () -> NSWindow? = { nil }
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
@@ -238,7 +242,7 @@ struct FileLogView: View {
             ContentUnavailableView {
                 Label("No matching entries", systemImage: "line.3.horizontal.decrease.circle")
             } description: {
-                Text(filterDescription)
+                Text(Self.filterDescription(for: query))
             } actions: {
                 Button("Reset Filters", action: resetFilters)
             }
@@ -275,7 +279,8 @@ struct FileLogView: View {
         query.isComplex ? "Regular expression is too complex" : "Invalid regular expression"
     }
 
-    private var filterDescription: String {
+    /// The empty-state sentence naming the filters that hide every entry.
+    static func filterDescription(for query: LogQuery) -> String {
         var filters: [String] = []
         if !query.text.isEmpty {
             let kind = query.isRegex ? "pattern" : "text"
@@ -286,13 +291,17 @@ struct FileLogView: View {
             filters.append("\(kind) \(quotedFilter(query.logger))")
         }
         if query.levels.count < LogLevel.allCases.count {
-            let levels = LogLevel.allCases.filter { query.levels.contains($0) }.map(\.label)
+            // The unknown level's chip label is an em dash, which reads as
+            // stray punctuation in a sentence. Use the level filter's spoken
+            // name instead.
+            let levels = LogLevel.allCases.filter { query.levels.contains($0) }
+                .map { $0 == .unknown ? "Unclassified" : $0.label }
             filters.append(levels.isEmpty ? "no levels selected" : "levels \(levels.joined(separator: ", "))")
         }
         return filters.isEmpty ? "Adjust your search or filters." : "Active filters include \(filters.joined(separator: " and "))."
     }
 
-    private func quotedFilter(_ value: String) -> String {
+    private static func quotedFilter(_ value: String) -> String {
         let end = value.index(value.startIndex, offsetBy: 80, limitedBy: value.endIndex) ?? value.endIndex
         return "“\(value[..<end])\(end < value.endIndex ? "…" : "")”"
     }
@@ -393,14 +402,20 @@ struct FileLogView: View {
 
     private var canExport: Bool { rowsAreCurrent && !filter.entries.isEmpty }
 
+    /// The suggested export name. Unfiltered exports still get a suffix:
+    /// the bare source name would only be rejected after the overwrite prompt.
+    static func exportFileName(for source: URL, query: LogQuery) -> String {
+        source.deletingPathExtension().lastPathComponent + (query.isEmpty ? "-export.log" : "-filtered.log")
+    }
+
     private func save() {
         guard canExport else { return }
         let entries = filter.entries
         let original = session.url
+        let hostWindow = self.hostWindow
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = session.url.deletingPathExtension().lastPathComponent + "-filtered.log"
-        guard let window = NSApp.keyWindow else { return }
-        panel.beginSheetModal(for: window) { response in
+        panel.nameFieldStringValue = Self.exportFileName(for: session.url, query: query)
+        let export: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let destination = panel.url else { return }
             Task { @MainActor in
                 do {
@@ -414,10 +429,15 @@ struct FileLogView: View {
                         try Data(text.utf8).write(to: destination, options: .atomic)
                     }.value
                 } catch {
-                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                    // The window may have closed while the export ran.
+                    let alert = NSAlert(error: error)
+                    if let window = hostWindow() { alert.beginSheetModal(for: window, completionHandler: nil) }
+                    else { alert.runModal() }
                 }
             }
         }
+        if let window = hostWindow() { panel.beginSheetModal(for: window, completionHandler: export) }
+        else { panel.begin(completionHandler: export) }
     }
 }
 
