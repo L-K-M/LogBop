@@ -98,6 +98,31 @@ final class LogTextTests: XCTestCase {
         XCTAssertNil(runs[1].strikethroughStyle)
     }
 
+    func testTraceLinesAreStyledByKind() throws {
+        let lines = [
+            "java.lang.IllegalStateException: Payment gateway returned 502",
+            "\tat org.apache.sling.engine.impl.X.y(X.java:1)",
+            "\tat com.example.shop.Cart.add(Cart.java:42)",
+            "\t... 42 more",
+        ]
+        let attributed = LogText.attributedLines(lines, highlight: nil, scheme: .light, traceAccent: .red)
+        func run(containing text: String) throws -> AttributedString.Runs.Element {
+            try XCTUnwrap(attributed.runs.first { String(attributed[$0.range].characters).contains(text) })
+        }
+
+        let exception = try run(containing: "IllegalStateException")
+        XCTAssertEqual(exception.inlinePresentationIntent, .stronglyEmphasized)
+        XCTAssertNotNil(exception.foregroundColor)
+
+        let framework = try run(containing: "org.apache.sling")
+        XCTAssertNotNil(framework.foregroundColor)
+        XCTAssertNil(framework.inlinePresentationIntent)
+
+        let app = try run(containing: "com.example.shop.Cart")
+        XCTAssertNil(app.foregroundColor)
+        XCTAssertNil(app.inlinePresentationIntent)
+    }
+
     /// A structured entry keeps its raw header, which can end in a reset
     /// escape, so the raw header does not end with the parsed message. The
     /// formatted message must still replace the message, not follow it.

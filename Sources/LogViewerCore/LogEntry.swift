@@ -181,18 +181,18 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         return last + 1
     }
 
-    fileprivate static func traceText(_ line: String) -> Substring {
+    static func traceText(_ line: String) -> Substring {
         line.drop(while: { $0 == " " || $0 == "\t" })
     }
 
-    fileprivate static func isTraceFrame(_ line: String) -> Bool {
+    static func isTraceFrame(_ line: String) -> Bool {
         let text = traceText(line)
         return text.startIndex != line.startIndex && text.hasPrefix("at ")
     }
 
     /// Whether a name ends like a Java throwable class, such as `OutOfMemoryError`.
     /// Case-sensitive, so a level token (`ERROR:`) or prose (`Terror`) never qualifies.
-    fileprivate static func isThrowableName(_ name: Substring) -> Bool {
+    static func isThrowableName(_ name: Substring) -> Bool {
         name.hasSuffix("Exception") || name.hasSuffix("Error") || name.hasSuffix("Throwable")
     }
 
