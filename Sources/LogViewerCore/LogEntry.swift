@@ -123,6 +123,19 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
 
     public var hasStackTrace: Bool { details.contains(where: Self.isTraceFrame) }
 
+    /// The number of details up to and including the last one with visible text.
+    ///
+    /// Blank lines attach to the preceding entry for raw fidelity, so a log
+    /// that separates entries with empty lines leaves trailing blanks that
+    /// disclose nothing. Interior blank lines still count: they separate the
+    /// parts of chained tracebacks.
+    public var significantDetailCount: Int {
+        guard let last = details.lastIndex(where: { !ANSIText.visibleText(in: $0).allSatisfy(\.isWhitespace) }) else {
+            return 0
+        }
+        return last + 1
+    }
+
     fileprivate static func traceText(_ line: String) -> Substring {
         line.drop(while: { $0 == " " || $0 == "\t" })
     }
