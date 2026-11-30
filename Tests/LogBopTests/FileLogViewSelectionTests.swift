@@ -73,10 +73,12 @@ final class FileLogViewSelectionTests: XCTestCase {
             return (visible.location..<visible.location + visible.length).last(where: isFullyVisible) ?? -1
         }
 
+        /// Allows half a point of overshoot: content-sized rows can end a
+        /// fraction of a point past the rounded viewport.
         func isFullyVisible(_ row: Int) -> Bool {
             let frame = table.rect(ofRow: row)
             let visible = table.visibleRect
-            return !frame.isEmpty && frame.minY >= visible.minY && frame.maxY <= visible.maxY
+            return !frame.isEmpty && frame.minY >= visible.minY - 0.5 && frame.maxY <= visible.maxY + 0.5
         }
 
         /// Returns once the inspector has opened, shortened the list, and

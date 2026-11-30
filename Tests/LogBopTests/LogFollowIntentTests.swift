@@ -48,20 +48,24 @@ final class LogFollowIntentTests: XCTestCase {
         table.reloadData()
         table.layoutSubtreeIfNeeded()
 
-        func visibleTop(afterShrinkingWithRowSelected row: Int) -> CGFloat {
+        func visibleTop(afterShrinkingWithRowSelected row: Int, previousHeight: CGFloat = 100) -> CGFloat {
             scrollView.setFrameSize(NSSize(width: 300, height: 100))
             scrollView.layoutSubtreeIfNeeded()
             table.scroll(.zero)
             table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
             scrollView.setFrameSize(NSSize(width: 300, height: 60))
             scrollView.layoutSubtreeIfNeeded()
-            LogListFollowBridge.revealSelectedRow(table, previousHeight: 100)
+            LogListFollowBridge.revealSelectedRow(table, previousHeight: previousHeight)
             return table.visibleRect.minY
         }
 
         XCTAssertEqual(visibleTop(afterShrinkingWithRowSelected: 4), 40, "row 4 was in the strip the list lost")
         XCTAssertEqual(visibleTop(afterShrinkingWithRowSelected: 1), 0, "row 1 is still visible")
         XCTAssertEqual(visibleTop(afterShrinkingWithRowSelected: 7), 0, "row 7 was already out of view")
+        // Rows sized to their content can end a fraction of a point past the
+        // viewport, which AppKit rounds: that row was still on screen.
+        XCTAssertEqual(visibleTop(afterShrinkingWithRowSelected: 4, previousHeight: 99.96), 40,
+                       "row 4 ended within a fraction of a point of the old viewport")
     }
 
     func testPausedBridgeRevealsTheSelectionOnlyAfterASameWidthShrink() async throws {

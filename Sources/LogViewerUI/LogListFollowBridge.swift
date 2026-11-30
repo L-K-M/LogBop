@@ -491,10 +491,16 @@ struct LogListFollowBridge: NSViewRepresentable {
         guard row >= 0 else { return }
         let frame = table.rect(ofRow: row)
         let visible = table.visibleRect
-        guard !frame.isEmpty, !visible.isEmpty, frame.minY >= visible.minY,
-              frame.maxY <= visible.minY + previousHeight, frame.maxY > visible.maxY else { return }
+        let slack = rowEdgeTolerance
+        guard !frame.isEmpty, !visible.isEmpty, frame.minY >= visible.minY - slack,
+              frame.maxY <= visible.minY + previousHeight + slack, frame.maxY > visible.maxY + slack else { return }
         table.scrollRowToVisible(row)
     }
+
+    /// Rows sized to their content can have fractional heights, so a row
+    /// can end a few hundredths of a point past a viewport whose size AppKit
+    /// rounds. Treat an overshoot below half a point as on screen.
+    private static let rowEdgeTolerance: CGFloat = 0.5
 
     static func isAtBottom(_ table: NSTableView, expectedCount: Int) -> Bool {
         guard expectedCount > 0, table.numberOfRows == expectedCount else { return true }
