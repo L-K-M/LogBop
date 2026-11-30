@@ -1,5 +1,5 @@
 import Foundation
-import LogViewerCore
+@testable import LogViewerCore
 import XCTest
 
 final class LogFileTailTests: XCTestCase {
@@ -58,6 +58,22 @@ final class LogFileTailTests: XCTestCase {
             XCTAssertEqual(updated.lines, ["€"])
             XCTAssertEqual(updated.fragment, "unfinished")
             XCTAssertEqual(try tail.poll().lines, [])
+        }
+    }
+
+    func testPartialLineStaysVisibleAcrossChunkBoundaries() throws {
+        try withFile { url in
+            let line = String(repeating: "x", count: 254) + "\n"
+            try write(String(repeating: line, count: 2_700) + "still typing", to: url)
+            let tail = LogFileTail(url: url, historyLines: 100_000, historyBytes: 100_000_000)
+            let first = try tail.poll()
+            XCTAssertFalse(first.atEnd)
+            XCTAssertEqual(first.fragment, "xxxxxxxx")
+            try append(Data(" a longer tail\n".utf8), to: url)
+            let second = try tail.poll()
+            XCTAssertTrue(second.atEnd)
+            XCTAssertEqual(second.lines.last, "still typing a longer tail")
+            XCTAssertNil(second.fragment)
         }
     }
 
@@ -125,6 +141,112 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testPartialBOMIsHeldAcrossPollsAndStrippedOnce() throws {
+        try withFile { url in
+            try Data([0xEF]).write(to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertNil(try tail.poll().fragment)
+            try append(Data([0xBB]), to: url)
+            XCTAssertNil(try tail.poll().fragment)
+            try append(Data([0xBF]) + Data("first\nmid\u{FEFF}dle\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, ["first", "mid\u{FEFF}dle"])
+        }
+    }
+
+    func testReplacementBOMRollsBackWhenReadFails() throws {
+        try withFile { url in
+            try write("old\n", to: url)
+            var callsBeforeFailure: Int?
+            let tail = LogFileTail(url: url) { file, size in
+                if let calls = callsBeforeFailure {
+                    if calls == 0 {
+                        callsBeforeFailure = nil
+                        throw ReadFailure.interrupted
+                    }
+                    callsBeforeFailure = calls - 1
+                    return try file.read(upToCount: 1)
+                }
+                return try file.read(upToCount: size)
+            }
+            XCTAssertEqual(try tail.poll().lines, ["old"])
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+            try write("\u{FEFF}new\n", to: url)
+            callsBeforeFailure = 2
+            XCTAssertThrowsError(try tail.poll())
+            let replacement = try tail.poll()
+            XCTAssertTrue(replacement.startsNewFile)
+            XCTAssertEqual(replacement.lines, ["new"])
+            XCTAssertFalse(try tail.poll().startsNewFile)
+        }
+    }
+
+    func testBOMDoesNotCountTowardMaximumCRLFPayload() throws {
+        try withFile { url in
+            let payload = String(repeating: "x", count: 64 * 1024)
+            try write("\u{FEFF}" + payload + "\r\n", to: url)
+            let lines = try LogFileTail(url: url).poll().lines
+            XCTAssertEqual(lines.count, 1)
+            XCTAssertTrue(lines.first == payload, "The BOM must not consume any payload bytes")
+        }
+    }
+
+    private enum ReadFailure: Error { case interrupted }
+
+    func testReadFailureAfterChunkRetriesFromLastPublishedOffset() throws {
+        try withFile { url in
+            try write("first\npart", to: url)
+            var failNextRead = false
+            var shortenNextRead = false
+            let tail = LogFileTail(url: url) { file, size in
+                if failNextRead {
+                    failNextRead = false
+                    throw ReadFailure.interrupted
+                }
+                if shortenNextRead {
+                    shortenNextRead = false
+                    failNextRead = true
+                    return try file.read(upToCount: 5)
+                }
+                return try file.read(upToCount: size)
+            }
+            XCTAssertEqual(try tail.poll().fragment, "part")
+            try append(Data("ial\nnext\ntail".utf8), to: url)
+
+            shortenNextRead = true
+            XCTAssertThrowsError(try tail.poll())
+            let retry = try tail.poll()
+            XCTAssertEqual(retry.lines, ["partial", "next"])
+            XCTAssertEqual(retry.fragment, "tail")
+            XCTAssertEqual(try tail.poll().lines, [])
+        }
+    }
+
+    func testReplacementReadFailureDoesNotConsumeBoundary() throws {
+        try withFile { url in
+            try write("old fragment", to: url)
+            var failOnReplacement = false
+            let tail = LogFileTail(url: url) { file, size in
+                let data = try file.read(upToCount: size)
+                if failOnReplacement, let data, !data.isEmpty { throw ReadFailure.interrupted }
+                return data
+            }
+            XCTAssertEqual(try tail.poll().fragment, "old fragment")
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+            try write("new file\n", to: url)
+
+            failOnReplacement = true
+            XCTAssertThrowsError(try tail.poll())
+            failOnReplacement = false
+            let retry = try tail.poll()
+            XCTAssertTrue(retry.startsNewFile)
+            XCTAssertEqual(retry.previousFragment, "old fragment")
+            XCTAssertEqual(retry.lines, ["new file"])
+            let next = try tail.poll()
+            XCTAssertFalse(next.startsNewFile)
+            XCTAssertEqual(next.lines, [])
+        }
+    }
+
     func testByteLimitAndLongLineClipping() throws {
         try withFile { url in
             try write("start\nlonger old line\nlast\n", to: url)
@@ -137,6 +259,18 @@ final class LogFileTailTests: XCTestCase {
             let view = try LogFileTail(url: url).poll()
             XCTAssertEqual(view.lines.last, "next")
             XCTAssertTrue(view.lines[0].hasSuffix(" [line truncated]"))
+        }
+    }
+
+    func testMaximumPayloadWithCRLFDoesNotClip() throws {
+        try withFile { url in
+            let payload = String(repeating: "x", count: 64 * 1024)
+            try write(payload + "\r", to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertEqual(try tail.poll().fragment, payload)
+
+            try append(Data(("\n" + payload + "x\r\n").utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, [payload, payload + " … [line truncated]"])
         }
     }
 

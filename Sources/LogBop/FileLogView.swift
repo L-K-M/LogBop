@@ -39,11 +39,21 @@ struct FileLogView: View {
         .onChange(of: session.captureID) { _, _ in
             selection = nil
             expanded.removeAll()
+            refresh()
         }
         .onDisappear { filter.stop() }
     }
 
     private var entriesView: some View {
+        VStack(spacing: 0) {
+            entryList
+            if let preview = session.preview {
+                LiveTailStrip(text: preview)
+            }
+        }
+    }
+
+    private var entryList: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
                      follow: follow && rowsAreCurrent, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
                      expanded: $expanded, onCopy: {
@@ -113,7 +123,7 @@ struct FileLogView: View {
             }
             HStack(spacing: 10) {
                 LogLevelFilter(levels: $query.levels, counts: session.counts, showsUnknown: true,
-                               countScope: "Counts cover up to 20,000 of the most recent entries.")
+                               countScope: "Counts cover all retained entries.")
                 TextField("Logger", text: Binding(get: { query.logger }, set: {
                     guard $0 != query.logger else { return }
                     query.logger = $0
@@ -241,6 +251,18 @@ struct FileLogView: View {
                 .foregroundStyle(.secondary)
             if session.trimmed {
                 Text("Older entries omitted").foregroundStyle(.secondary)
+            }
+            if let size = session.fileSize {
+                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file))
+                    .foregroundStyle(.secondary)
+                    .help("File size")
+            }
+            if session.entriesPerSecond > 0.5 {
+                BopMeter(rate: session.entriesPerSecond)
+                Text("\(session.entriesPerSecond, specifier: "%.0f") entries/s")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .help("New entries per second")
             }
             Spacer()
             Text(session.url.path)
