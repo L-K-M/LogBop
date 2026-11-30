@@ -430,8 +430,9 @@ public struct LogQuery: Equatable, Sendable {
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
-            if entry.message.range(of: text, options: options) != nil || entry.thread.range(of: text, options: options) != nil
-                || entry.logger.range(of: text, options: options) != nil { return true }
+            // The header line covers the timestamp, level token, thread,
+            // logger and message, matching regex mode's raw-line semantics.
+            if entry.headerLine.range(of: text, options: options) != nil { return true }
             return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
         }
         guard let regex = compiled ?? self.regex else { return false }
