@@ -34,19 +34,39 @@ public enum LogLevel: Int, CaseIterable, Comparable, Sendable, Codable {
 public struct LogEntry: Identifiable, Equatable, Sendable {
     public let id: Int
     /// The timestamp exactly as logged, e.g. "09.10.2026 14:23:45.123".
-    public var timestamp: String
-    public var level: LogLevel
-    public var thread: String
-    public var logger: String
-    public var message: String
+    ///
+    /// Changing a parsed field clears the captured raw header so that display,
+    /// search, copy and export use the edited value. Assigning the same value
+    /// is a no-op and keeps the captured text byte-for-byte.
+    public var timestamp: String {
+        didSet { if timestamp != oldValue { originalHeader = nil } }
+    }
+    public var level: LogLevel {
+        didSet {
+            guard level != oldValue else { return }
+            levelToken = nil
+            originalHeader = nil
+        }
+    }
+    public var thread: String {
+        didSet { if thread != oldValue { originalHeader = nil } }
+    }
+    public var logger: String {
+        didSet { if logger != oldValue { originalHeader = nil } }
+    }
+    public var message: String {
+        didSet { if message != oldValue { originalHeader = nil } }
+    }
     public var details: [String]
     /// Number of continuation lines beyond the retained details.
     public internal(set) var omittedDetailCount = 0
     /// True when the timestamp, thread and logger have been parsed.
-    public var isStructured: Bool
+    public var isStructured: Bool {
+        didSet { if isStructured != oldValue { originalHeader = nil } }
+    }
     private var originalHeader: String?
     /// The exact severity token, when a header supplied one.
-    public let levelToken: String?
+    public private(set) var levelToken: String?
 
     public init(id: Int, timestamp: String = "", level: LogLevel = .unknown, thread: String = "", logger: String = "",
                 message: String, details: [String] = [], isStructured: Bool = false, originalHeader: String? = nil,
