@@ -5,13 +5,16 @@ import SwiftUI
 
 struct FileLogView: View {
     let session: FileLogSession
+    @Bindable var viewState: LogViewState
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
     @State private var selection: LogEntry.ID?
     @State private var expanded: Set<LogEntry.ID> = []
-    @State private var follow = true
-    @State private var wrap = true
+    @State private var focusRequest = 0
+    @State private var pendingMatch: MatchDirection?
+
+    private enum MatchDirection { case next, previous }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +27,7 @@ struct FileLogView: View {
                     .layoutPriority(1)
                 if let entry = selectedEntry {
                     LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
-                        Button("Copy Entry") { copy(entry.fullText) }
+                        Button("Copy Entry") { copyEntry(entry) }
                     }
                     .frame(minHeight: 88, idealHeight: 170, maxHeight: .infinity)
                     .background(MemphisPalette.panel(colorScheme))
@@ -35,10 +38,20 @@ struct FileLogView: View {
         }
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
-        .onChange(of: query) { _, _ in refresh() }
+        .onChange(of: query) { _, _ in
+            pendingMatch = nil
+            refresh()
+        }
+        .onChange(of: session.findNextRequest) { _, _ in requestMatch(.next) }
+        .onChange(of: session.findPreviousRequest) { _, _ in requestMatch(.previous) }
+        .onChange(of: navigationReady) { _, ready in
+            if ready, let direction = pendingMatch { requestMatch(direction) }
+        }
         .onChange(of: session.captureID) { _, _ in
             selection = nil
             expanded.removeAll()
+            pendingMatch = nil
+            viewState.resetArrivalCount()
             refresh()
         }
         .onDisappear { filter.stop() }
@@ -55,11 +68,12 @@ struct FileLogView: View {
 
     private var entryList: some View {
         LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow && rowsAreCurrent, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                     expanded: $expanded, onCopy: {
-                         guard rowsAreCurrent else { return }
-                         copy($0.fullText)
-                     },
+                     follow: viewState.follow && rowsAreCurrent, wrap: viewState.wrap,
+                     selectedEntry: selectedEntry, jumpRequest: viewState.jumpRequest, focusRequest: focusRequest,
+                     selection: $selection,
+                     expanded: $expanded, onCopy: copyEntry, onKeyboardCopy: copyEntry,
+                     onCopyContext: rowsAreCurrent ? copyContext : nil,
+                     onCopyJSON: rowsAreCurrent ? copyEntryJSON : nil,
                      onFilterLogger: {
                          guard rowsAreCurrent, !$0.isEmpty else { return }
                          var updated = query
@@ -72,6 +86,8 @@ struct FileLogView: View {
                          updated.text = $0
                          updated.isRegex = false
                          query = updated
+                     }, onUserScrolledAway: {
+                         viewState.setFollow(false, tailID: session.entries.last?.id)
                      }) {
             EmptyView()
         }
@@ -81,6 +97,42 @@ struct FileLogView: View {
         .overlay {
             if !query.isValid || filter.entries.isEmpty { emptyState }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if !viewState.follow {
+                let arrivals = viewState.missedCount(tailID: session.entries.last?.id)
+                Button(action: viewState.jumpToLatest) {
+                    Label(arrivals > 0 ? "\(arrivals) new \(arrivals == 1 ? "entry" : "entries")" : "Jump to Latest",
+                          systemImage: "arrow.down.to.line")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(MemphisPalette.aqua)
+                .help("Jump to the newest entry (⌘↓)")
+                .accessibilityIdentifier("log-jump-to-latest")
+                .padding(12)
+            }
+        }
+    }
+
+    private var navigationReady: Bool {
+        filter.isApplied(query, captureID: session.captureID, revision: session.revision)
+    }
+
+    private func requestMatch(_ direction: MatchDirection) {
+        guard !query.text.isEmpty else {
+            session.findRequest += 1
+            return
+        }
+        guard query.isValid else { return }
+        guard navigationReady else {
+            pendingMatch = direction
+            return
+        }
+        pendingMatch = nil
+        guard let match = LogMatchNavigation.adjacentID(in: filter.entries, to: selection, forward: direction == .next)
+        else { return }
+        viewState.setFollow(false, tailID: session.entries.last?.id)
+        selection = match
+        focusRequest += 1
     }
 
     private var controls: some View {
@@ -106,7 +158,7 @@ struct FileLogView: View {
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
-                        copy(filter.entries.map(\.fullText).joined(separator: "\n"))
+                        LogCopyCoordinator.shared.copyEntries(filter.entries)
                     }
                         .disabled(!canExport)
                     Button("Save Visible Entries…", action: save)
@@ -143,11 +195,13 @@ struct FileLogView: View {
                     .help("Exact logger filter. Click to match part of the logger name.")
                 }
                 Spacer()
-                Toggle(isOn: $follow) { Image(systemName: "arrow.down.to.line") }
+                Toggle(isOn: Binding(get: { viewState.follow }, set: {
+                    viewState.setFollow($0, tailID: session.entries.last?.id)
+                })) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
-                    .help("Scroll to new matching entries")
+                    .help("Follow new entries. Scrolling up pauses follow.")
                     .accessibilityLabel("Follow new entries")
-                Toggle(isOn: $wrap) { Image(systemName: "text.word.spacing") }
+                Toggle(isOn: $viewState.wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
                     .help("Wrap long lines")
                     .accessibilityLabel("Wrap long lines")
@@ -297,10 +351,19 @@ struct FileLogView: View {
         filter.update(entries, revision: session.revision, captureID: session.captureID, query: query)
     }
 
-    private func copy(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+    private func copyEntry(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copy { entry.fullText }
+    }
+
+    private func copyContext(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copyContext(around: entry.id, in: session.entries)
+    }
+
+    private func copyEntryJSON(_ entry: LogEntry) {
+        guard rowsAreCurrent else { return }
+        LogCopyCoordinator.shared.copy { try? entry.jsonString() }
     }
 
     private var rowsAreCurrent: Bool { filter.isApplied(query, captureID: session.captureID) }
@@ -316,7 +379,7 @@ struct FileLogView: View {
         guard let window = NSApp.keyWindow else { return }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let destination = panel.url else { return }
-            Task {
+            Task { @MainActor in
                 do {
                     try await Task.detached(priority: .userInitiated) {
                         let identityKey: Set<URLResourceKey> = [.fileResourceIdentifierKey]
