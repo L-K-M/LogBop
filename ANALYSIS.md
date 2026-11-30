@@ -1,28 +1,20 @@
 # LogBop backlog
 
-A full review pass on 2026-11-29 (tmp.md) implemented the following as PRs #17–#24: level counts across the full retained history, literal search matching the raw header line like regex mode, Find Next/Previous (⌘G/⇧⌘G) with Escape clearing the search field, a View menu with Follow/Wrap checkmarks synced to the focused window, File → Open Recent, status-bar file size and entries-per-second with a reduced-motion-aware meter, and drag & drop onto windows plus double-click rows and Copy as JSON. A second pass added the work listed at the end, and a Codex pass added PRs #29, #42 and #53 (timestamp display and AEM range validation, oversized-entry retention, search debounce with cancellable scans and a highlight cache, and follow auto-pause with Jump to Latest). The remaining findings are folded into the sections below.
-
-A second review pass on 2026-11-29 (tmp.md) implemented PRs #47–#50: case-insensitive whole-word level prefixes with common aliases and a time-only prefix, counting an `.automatic` raw header once against the byte budget, deminiaturizing the welcome window and restoring every log window on reopen, and a conservative `LogRegexSafety` guard against catastrophic backtracking. Its remaining findings are folded into the sections below.
-
-A third review pass on 2026-11-29 (tmp.md, opencode) implemented PRs #54–#63: row context menus built only for realized rows, coalesced publications while the tail catches up, centered and restored log windows with the missing app, Window and Help menu commands, ANSI SGR rendering in rows and the inspector, four-line clamping of wrapped messages with Show All, recent searches, a per-pattern regex cache in `LogQuery`, an option to drop list row separators, more log locations, and the partial tail line kept visible across chunk boundaries. Its remaining findings are folded into the sections below.
-
-A fourth review pass on 2026-11-29 (tmp.md, GPT-5.2 Sol) implemented PR #67: logged level tokens preserved in `headerLine`, one shared literal/regex search field list, `timeOfDay` locating the `HH:mm:ss` run, a leading UTF-8 BOM dropped once per attached file, the partial tail line reported after the eight-chunk batch cap, Escape clearing the search field, `shortLogger` keeping the last two segments, "Search for This Message" searching the whole message literally, a truthful level-count caption with an exact number on hover, one message column across plain and structured rows, a "N new entries" pill with ⌘↓, a View menu for follow/wrap/jump and text size, File → Open Recent, drops on both windows, an empty state that names the filter hiding the rows and offers a reset, and no longer copying the whole `LogBuffer` on every poll. Its remaining findings are folded into the sections below.
-
-Note on PR state: PRs #12–#66 were all still open when this pass ran; only #1–#11 and #64 are merged. Several items below are therefore duplicated across open PRs rather than settled — where that is known it is called out, so a future implementer picks one and closes the others.
+The November 29 review passes were consolidated by feature. Parser fidelity, retained-history counts, tail previews, search, window management, and viewer controls shipped through the focused integrations listed below. Earlier profiling measurements remain as baselines.
 
 ## Correctness and responsiveness
 
 ### Make file rotation and retention boundaries visible
 
-Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate whose rewritten bytes collide with the short anchor at the previous offset. The anchor is heuristic, so describe what LogBop guarantees and what it can only detect on a best-effort basis. `LogFileTail.read` advances offset and anchor before a chunk can throw, so a failed read can lose or misreport a boundary; stage bookkeeping until the batch is publishable. `poll` can also install a replacement before its first read succeeds. Inject a retryable failure after a successful chunk and after replacement attachment, preserve every emitted line exactly once, and report the boundary once.
+Read failures retry from the last published offset, including a failure during replacement attachment. Tests cover exactly-once emission and the replacement boundary. Set a drain policy for an old descriptor whose writer keeps it from reaching EOF. Expose rotation and read interruptions in a capture timeline, including when the current path is missing but LogBop still has a descriptor to drain. Keep path identity independent of descriptor identity. Test rapid consecutive replacements, a writer holding the old descriptor, and copy-truncate rewrites that collide with the short anchor. Document what the anchor can detect on a best-effort basis.
 
 ### Show a valid time column and reject impossible AEM timestamps
 
-`LogEntry.timeOfDay` only took the time component for 23-character timestamps, so a valid `dd.MM.yyyy HH:mm:ss` header rendered the whole timestamp inside a column sized for `00:00:00.000` and clipped it; it now splits on the date/time separator. `AEMLogLine.isTimestamp` checked only the punctuation pattern, so `99.99.9999 99:99:99.999 *INFO* …` parsed into a structured entry whose `date(in:)` is nil; the AEM parser now range-checks every field and leaves malformed headers as plain text. Both ship in PR #29. Still open: decide whether header precision is part of the format contract (see the parser entry below) and keep `timeOfDay` honest for hosts that supply non-AEM timestamps. PR #67 attacks the same latent bug from the other side by locating the `HH:mm:ss` run instead of slicing at a fixed width, so `2026-10-09T14:23:45.123Z` yields `14:23:45.123` rather than `4:23:45.123Z`; that shape only becomes reachable once NDJSON/ISO parsing lands, so keep both fixes and pin them with fixtures for each format.
+AEM header parsing validates the same civil fields as `LogTimestamp.parse`. The display extracts the logged clock and optional fraction from AEM and other common timestamp strings. The AEM header grammar still uses milliseconds, and `LogTimestamp.parse` supports second precision for library callers. Decide whether to accept second-precision AEM headers when extending parser coverage.
 
 ### Keep copied and exported text faithful to the logged level token
 
-`LogEntry.headerLine` reconstructs a structured line from `level.label`, so `.aem`-format entries print `*WARN*` for a logged `*WARNING*`, `*ERROR*` for `*SEVERE*` and `*—*` for `*VERBOSE*`, `*NOTICE*`, `*CRITICAL*`, `*ALERT*`, `*EMERG*` and `*FINE*`. Logback uses those tokens routinely and `.aem` is the library default, so Copy Entry, Save Visible Entries, `fullText` and regex-over-header search all operate on a line that was never in the file. PR #67 carries the raw token through the header and falls back to `level.label` only when there is none; PRs #28 and #34 target the same gap. Keep one approach and pin it with a fixture per token.
+AEM entries retain their original severity token, including aliases and unknown tokens. Automatic capture retains the original header. Copy and export use the captured text, including ANSI sequences, while the viewer renders ANSI styling. A byte-exact export from the original file would also need source ranges and line-ending information.
 
 ### Pin projection reset detection and trim bounds
 
@@ -30,7 +22,7 @@ Set a drain policy for an old descriptor whose writer keeps it from reaching EOF
 
 ### Keep filtering and inspection state coherent
 
-`sendsSearchStringImmediately` plus `controlTextDidChange` publish every keystroke twice (idempotent today, but one path should own it). The inspector looks up `session.entries` while the list shows `filter.entries`, so editing the query can leave the inspector pinned to an entry that is no longer visible; decide and document the intended behavior. `LogFollowDiagnostics` is public but never constructed — wire it to a debug menu or `OSLog`, or remove it until it has a consumer. (Exact/contains logger discoverability is covered by the logger-filtering entry below.)
+Query and capture changes retain the prior rows until the new filtered result applies. Row actions, the inspector, and export use applied results. Native recents and Escape handling keep field actions within the search field. Verify this on a long live capture and under keyboard navigation. Keep exact/contains logger matching discoverable in the toolbar.
 
 ### Back off persistent read failures without giving up recovery
 
@@ -38,7 +30,7 @@ A path that is a directory, a permission failure or another persistent error is 
 
 ### Finish protecting regex work from pathological searches
 
-PR #50 added a conservative `LogRegexSafety` guard that rejects nested quantifiers such as `(a+)+` and patterns over 1024 characters, and surfaces a distinct “too complex” state. PR #42 added a 120 ms debounce for query edits, cancellation checkpoints in the detached projection scan, and a cache for highlighted attributions, so typing no longer stacks full-history passes and rows do not re-run the regex on every body evaluation. `LogFilter` still runs one detached full-history pass per completed query and awaits it before the next; Foundation’s regex engine itself cannot be interrupted. A keystroke during a pass only updates the pending input, but the newest query still triggers a fresh full pass when the previous one finishes. The guard is heuristic — `(ab|a)*` is still allowed — so decide explicitly whether to use an engine with a per-match time limit before promising hard bounds. Still open: a watchdog that abandons a query exceeding a time budget, bounding the per-row highlight scan length, and a clear too-expensive state. Test a high-match trace, an expensive nonmatching pattern, recovery when replacing a bad pattern, and the case where the user keeps typing after a slow pattern.
+Search debounces query edits and cancels superseded projection scans. An invalid or overly complex regex gets a distinct message. Compilation and policy results are cached, and the renderer stops enumeration at the highlight cap. Foundation does not offer cancellation or a time limit for one match. Treat the complexity check as a heuristic and evaluate an engine with a real per-match budget before promising bounded execution.
 
 ### Profile and coalesce live publications before changing the list technology
 
@@ -62,7 +54,7 @@ per-window leak was found.
 
 ### Define raw fidelity, retention and diagnostics together
 
-The UTF-8 tail normalizes CRLF and replaces invalid sequences. Blank lines are currently skipped in `.automatic` mode and preserved in `.aem` mode; PR #27 proposes retaining them as details of the preceding entry, and PR #29 already attaches them to an open entry. Pick one rule and test it. App export adds a final newline. At entry and byte limits history can be evicted in chunks; since PR #29 a single entry larger than the byte budget is retained rather than evicted whole, and the status still does not distinguish opening suffix from live eviction. Specify a separate byte-exact source range export or describe visible export explicitly as normalized captured entries. Test empty lines, blank-only files, a UTF-8 BOM at the start of a file or replacement, CRLF, unfinished lines, and an oversized trace. PR #67 drops one leading UTF-8 BOM per attached file (including a replacement file that carries its own), which otherwise both displays an invisible U+FEFF in the first row and makes that line fail AEM header parsing in `.automatic` format; it also reports the partial line after the eight-chunk batch cap instead of hiding it for another poll cycle. Decide whether a path first created during an active session should honor the opening suffix or replay from byte zero. Offer a local-only capture diagnostic for retained, skipped, clipped and expired counts.
+The UTF-8 tail normalizes CRLF, removes one leading BOM, and replaces invalid sequences. Blank lines attach to the preceding open entry in both formats. A leading blank line without a preceding entry produces no row. App export adds a final newline. At entry and byte limits history can be evicted in chunks; since PR #29 a single entry larger than the byte budget is retained rather than evicted whole, and the status still does not distinguish opening suffix from live eviction. Specify a separate byte-exact source range export or describe visible export explicitly as normalized captured entries. Test empty lines, blank-only files, a UTF-8 BOM at the start of a file or replacement, CRLF, unfinished lines, and an oversized trace. PR #67 drops one leading UTF-8 BOM per attached file (including a replacement file that carries its own), which otherwise both displays an invisible U+FEFF in the first row and makes that line fail AEM header parsing in `.automatic` format; it also reports the partial line after the eight-chunk batch cap instead of hiding it for another poll cycle. Decide whether a path first created during an active session should honor the opening suffix or replay from byte zero. Offer a local-only capture diagnostic for retained, skipped, clipped and expired counts.
 
 PR #48 fixed a double charge here: in `.automatic` format `LogEntry.retainedTextBytes` charged both the retained raw header and its parsed substrings, so a structured header counted twice against the byte budget and live history was evicted about twice as early as documented. The fix charges the retained header once and keeps the parsed-field sum for `.aem` entries that have no raw header. Re-measure retention and memory after merging.
 
@@ -70,11 +62,11 @@ Benchmark copying and saving at the full retained-byte budget. Validate that bac
 
 ### Keep level counts aligned with the retained history
 
-`LogBuffer` maintains per-level counts over a 20,000-entry window while the footer reports `X of Y` over up to 40,000 retained entries, so the filter pills and the footer can disagree on a long capture. Keep the count ring parallel to the retained entries and decrement on trim so both describe the same history. Add a test that crosses the window boundary with mixed levels. PR #67 states the window truthfully in the caption and puts the exact number on hover, because the pills capped the display at `999+` with no way to see the real count at 40,000 retained rows.
+Level buttons count all retained entries and offer exact counts on hover. Tests cover histories larger than 20,000 entries, both retention limits, and clear-and-reuse of the buffer. Benchmark the full count path alongside large mixed and repetitive files.
 
 ### Share one literal matcher between `LogQuery.matches` and `LogProjection`
 
-`LogProjection` uses the `ASCIILogSearch` fast path and filters 40,000 entries in ~4 ms. `LogQuery.matches` uses Foundation’s `range(of:options:)` and `localizedCaseInsensitiveContains` and takes ~320 ms for the same 40,000 entries. Any host that filters with `matches` instead of `LogProjection` pays that cost. Route literal matching through the same ASCII fast path, share the field iteration between the two entry points, and expose match ranges so the UI can highlight without re-running the regex. Keep the Unicode fallback for non-ASCII and over-long queries.
+Both use the full header and optional continuation lines as search units. ANSI-styled entries are matched against visible text, while copy and export preserve the source sequences. The projection uses an ASCII literal fast path and the public matcher uses Foundation. Benchmark moving public callers to the same fast path, keeping the Unicode fallback and case semantics.
 
 ### Decide what `rootCause` means
 
@@ -112,7 +104,7 @@ A mixed fixture shows the remaining gap: Logback (`15:00:10.123 [main] ERROR c.e
 
 ### Add a recent-files and drag-to-open workflow
 
-File → Open Recent and a welcome-hero drag target now exist, and successful opens are recorded with `NSDocumentController`. Unify file opens from Finder, the picker, drops and the recent menu into one shared action. Verify several files, stale paths, reopening a minimized window and path aliases. Keep path identity separate from inode identity so two names that can rotate independently remain independent. Consider a sheet attached to the welcome window for folder shortcuts. Persist and restore the set of open log windows where appropriate, and make reopen choose a predictable window rather than dictionary-order `logWindows.values.first`.
+The welcome window and log windows accept drops. Finder, picker, drops, recents, and location shortcuts share an open path. Open Recent keeps up to ten user-opened paths and reports when a saved file is unavailable. Window identity follows the requested standardized path so independently retargetable symlinks remain independent. Consider restoring the set of open log windows after relaunch.
 
 ### Make routine actions discoverable and remember local preferences
 
@@ -130,7 +122,7 @@ Selection and focus need work too: the list uses `.listStyle(.plain)` with defau
 
 ### Say which filter is hiding the rows
 
-The no-match placeholder said "Adjust your search or filters", which left the reader guessing among five level pills, a logger field and a search box. PR #67 names the responsible filters ("Showing nothing for “zzzz”, and only ERROR, WARN entries.") and offers a one-click reset, and it stops claiming to wait for a log file that is already open — a file holding only blank lines used to look identical to one that had not been written yet.
+The empty state names the active filters and provides a reset that preserves search-mode settings. Invalid syntax and complexity rejection get separate messages. An already opened file with no rows has its own state.
 
 ### Explain what LogBop understood
 
@@ -201,10 +193,10 @@ Prototype an in-window source list or native tab set for three related logs, nam
 - `FileLogView.save` attaches the save panel to `NSApp.keyWindow`, which can be a different window than the one being saved; use the view’s own window.
 - `LogEntry.timeOfDay` used to slice by `Character` count, so a non-ASCII timestamp would mis-slice; PR #29 splits on the date/time separator instead. Low impact because timestamps are validated ASCII.
 - `LogTimestamp.parse` defaults to Europe/Zurich, which is surprising for a library API. Keep for compatibility but document, or add a time-zone parameter at the call site.
-- The level filter’s count-window caveat is only in the accessibility hint; the footer still says “N of M entries” without it.
+- The footer shows the number of matching retained entries. Consider showing the current count and byte capacity together when trimming is active.
 - The invalid-regex indicator is a 1.5 pt red stroke around the search field that is easy to miss; add an inline warning glyph and the ICU error text below the field or in the status bar.
 - `LogEntry` is not `Codable`; hosts that persist filters or bookmarks will want it.
-- `LogQuery.regex` is a computed property that recompiles on every read; `LogFilter` and `LogProjection` both cache it, so document that hosts must too or expose a compiled form.
+- `LogQuery.regex` caches the current pattern and case mode. Document how library consumers can distinguish invalid syntax from complexity rejection.
 - `LogAccumulator.guessLevel` classifies any line containing `Exception` as `.error`, including prose such as "handled the Exception gracefully"; a word-boundary or leading-position test would be safer.
 - `LogBuffer.counts` keeps zero-valued keys forever after trimming. Harmless today, but it makes "what levels exist in the retained history" unanswerable from the dictionary.
 - `LogFileTail.anchorMatches` subtracts `anchor.count` from `offset`; today `anchor.count <= offset` always holds, but the invariant is undocumented and an underflow would trap.
@@ -230,53 +222,13 @@ Add a clean-Mac launch smoke test, plist/icon validation, and stored reference s
 
 The package script builds and ad-hoc signs one architecture. Define an app release build with versioned reproducible archives, a notarization path once signing credentials exist, and a smoke check on a clean Mac. Decide whether to retain the app’s alternate registration for generic plain text before expanding distribution; `public.log` is not a standard UTI and no `CFBundleTypeExtensions` is declared, so Finder may not offer LogBop for `.log` files. Keep CI tests/build on both operating systems and verify packaging manually on the oldest supported macOS.
 
-## Addressed in this pass (open PRs)
+## Integrated review work
 
-- Stable capture across provisional tail fragments — PRs #25 and #30.
-- Continuations and blank lines attach to a preceding plain entry — PR #27.
-- Raw header preserved for unrecognized AEM level tokens — PRs #28 and #34.
-- Resizable, adaptive welcome and deminiaturize on reopen — PRs #31 and #32.
-- Date separators for multi-day logs — PR #36.
-- Copy surrounding entries from the context menu — PR #40.
-- Pretty-printed JSON in the entry inspector — PR #52.
-- Literal and regex search share one scope; lowercase level prefixes recognized — PRs #23 and #35.
-- Escape clears the search field — PR #26.
-- Keeps rows during capture changes; cancellable projection work — PR #33.
-- Recent files and drag-to-open — PRs #39, #37 and #43.
-- Background formatting and ordered pasteboard writes for Copy Visible Entries — PR #41.
-- View menu for follow, wrap and jump — PR #44.
-- Unified row typography and readable guessed levels — PR #45.
-- Lowercase and abbreviated level prefixes, conservative exception guessing, and standalone exception entries — PR #47.
-- Automatic raw header counted once against the byte budget — PR #48.
-- Deminiaturize the welcome window and restore all log windows on reopen — PR #49.
-- Conservative `LogRegexSafety` guard against catastrophic backtracking — PR #50.
-- Time-of-day for both timestamp shapes, AEM range validation, blank-line retention, oversized entries kept — PR #29.
-- Debounced search, cancellable scans, cached row highlights — PR #42.
-- Follow auto-pause on scroll up and Jump to Latest with a new-entry count — PR #53.
-- Row context menus built only for realized rows; catch-up publications coalesced — PRs #54 and #55.
-- Centered, cascaded and per-file restored log windows; Hide/Hide Others/Show All, Bring All to Front and a Help menu — PR #56.
-- ANSI SGR colors and styles rendered in rows, traces and the inspector, other escapes hidden — PR #57.
-- Wrapped messages clamped to four lines with Show All — PR #58.
-- Recent searches in the search field menu — PR #59.
-- `LogQuery` regex compiled once per pattern — PR #60.
-- Optional row separators, used by the viewer — PR #61.
-- Crash reports, simulator logs, Homebrew service logs, JetBrains and Colima shortcuts — PR #62.
-- Partial tail line kept visible across chunk boundaries — PR #63.
-- Logged level token preserved in `headerLine` for `WARNING`, `SEVERE`, `FATAL`, `VERBOSE`, `NOTICE`, `CRITICAL`, `ALERT`, `EMERG`, `FINE` — PR #67.
-- One shared literal/regex search field list, removing a per-entry header allocation — PR #67.
-- `timeOfDay` locates the `HH:mm:ss` run instead of slicing the last 12 characters — PR #67.
-- Leading UTF-8 BOM dropped once per attached file, including replacements — PR #67.
-- Partial tail line reported after the eight-chunk batch cap — PR #67.
-- Escape clears the search field, second Escape releases focus — PR #67.
-- `shortLogger` keeps the last two segments and collapses the rest to `…` — PR #67.
-- "Search for This Message" searches the whole message in literal mode — PR #67.
-- Truthful level-count caption with the exact number on hover — PR #67.
-- One message column across plain and structured rows in mixed files — PR #67.
-- "N new entries" pill with ⌘↓, measured by entry ID, and an explicit jump that re-runs the follow bridge — PR #67.
-- View menu for follow, wrap, jump-to-latest and text size, with checks following the key window — PR #67.
-- File → Open Recent (capped, clearable) plus drops on the welcome and log windows — PR #67.
-- Empty state names the filter hiding the rows and offers a reset; blank-only files distinguished from a waiting file — PR #67.
-- `FileLogWorker` no longer copies the whole `LogBuffer` per poll to preview a provisional line — PR #67.
+- Tail retries, CRLF boundaries, batch-cap fragments, BOM stripping, separate live previews, and publication coalescing.
+- Parser fidelity, exception boundaries, retention accounting, buffer reset, and exact retained-history level counts.
+- Whole-header search, debounce and cancellation, native recent searches, bounded highlights, and explicit filter feedback.
+- Adaptive welcome, additional macOS log locations, shared file opening, and restored window frames.
+- Follow and match navigation, lazy row menus, app-wide copy ordering, ANSI rendering, JSON inspection, date and row separators, and wrapped-message expansion.
 
 ## Findings checked and dismissed
 
