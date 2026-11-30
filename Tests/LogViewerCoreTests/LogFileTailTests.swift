@@ -141,6 +141,55 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testPartialBOMIsHeldAcrossPollsAndStrippedOnce() throws {
+        try withFile { url in
+            try Data([0xEF]).write(to: url)
+            let tail = LogFileTail(url: url)
+            XCTAssertNil(try tail.poll().fragment)
+            try append(Data([0xBB]), to: url)
+            XCTAssertNil(try tail.poll().fragment)
+            try append(Data([0xBF]) + Data("first\nmid\u{FEFF}dle\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, ["first", "mid\u{FEFF}dle"])
+        }
+    }
+
+    func testReplacementBOMRollsBackWhenReadFails() throws {
+        try withFile { url in
+            try write("old\n", to: url)
+            var callsBeforeFailure: Int?
+            let tail = LogFileTail(url: url) { file, size in
+                if let calls = callsBeforeFailure {
+                    if calls == 0 {
+                        callsBeforeFailure = nil
+                        throw ReadFailure.interrupted
+                    }
+                    callsBeforeFailure = calls - 1
+                    return try file.read(upToCount: 1)
+                }
+                return try file.read(upToCount: size)
+            }
+            XCTAssertEqual(try tail.poll().lines, ["old"])
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+            try write("\u{FEFF}new\n", to: url)
+            callsBeforeFailure = 2
+            XCTAssertThrowsError(try tail.poll())
+            let replacement = try tail.poll()
+            XCTAssertTrue(replacement.startsNewFile)
+            XCTAssertEqual(replacement.lines, ["new"])
+            XCTAssertFalse(try tail.poll().startsNewFile)
+        }
+    }
+
+    func testBOMDoesNotCountTowardMaximumCRLFPayload() throws {
+        try withFile { url in
+            let payload = String(repeating: "x", count: 64 * 1024)
+            try write("\u{FEFF}" + payload + "\r\n", to: url)
+            let lines = try LogFileTail(url: url).poll().lines
+            XCTAssertEqual(lines.count, 1)
+            XCTAssertTrue(lines.first == payload, "The BOM must not consume any payload bytes")
+        }
+    }
+
     private enum ReadFailure: Error { case interrupted }
 
     func testReadFailureAfterChunkRetriesFromLastPublishedOffset() throws {
