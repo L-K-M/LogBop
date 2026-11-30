@@ -2,7 +2,9 @@
 
 This is the consolidated design and engineering backlog for future LogBop work. Pick open work here, preserve the stated constraints, and verify the proposed behavior before changing it. Entries record severity, effort (S: a focused few hours; M: about a day; L: several days or a design decision), location, problem, impact, proposal, verification and risks; estimates for older-only entries are planning judgments. “Plausible” marks claims that still need confirmation.
 
-File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #103 on 2026-11-30. Additional review-backed PRs (#99, #102, #105, #106, #108) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
+File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #103 on 2026-11-30. Additional review-backed PRs (#99, #102, #105, #106, #108, #109, #112) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
+
+A 2026-11-30 independent review fuzzed the core against its public invariants (3,000 literal and 500 regex `LogProjection` trials with incremental updates, query changes, growing details and retention trims; 400 randomized `LogBuffer` captures; 2,000 literal-versus-regex comparisons; 5,000 randomized `ANSIText`/`LogText` inputs) and found no divergence from `LogQuery.matches`, no count mismatches and no crashes. It did find BUG-27 and sharpened BUG-17 and VIS-16 below.
 
 ## Shovel-ready next steps
 
@@ -22,7 +24,6 @@ File:line references and review observations refer to commit `683f119` and may d
 - **VIS-10 Scale the inspector with row text** · medium · S (first slice): first S-sized change fixes a direct reading preference failure.
 - **LIB-03 Correct flush completion guidance** · low · S: small documentation fix prevents split traces in hosts.
 - **BUG-25 Back off and explain permanent read failures** · medium · M: bounded retries and a retry action, keeping `waitingForFile` separate.
-- **BUG-26 Splice formatted JSON without duplicating the message** · low · S: a raw header that differs from the parsed message currently shows both.
 - **VIS-18 Add optional metadata and status text tokens** · low · S: the remaining VIS-04 scope for secondary metadata.
 - **BUG-20 Make recent menus probe-free** · medium · S: finishes availability caching after the shortcut fix.
 - **BUG-07 Discover custom and dual Homebrew prefixes** · medium · S: finishes advertised shortcuts with filesystem fixtures and unique titles.
@@ -68,6 +69,20 @@ Review-backed branches that are not merged yet. CI is green for each; the GLM re
 - **Implemented scope:** when a replacement inode is at least as long as the published offset, reproduces the anchor bytes before it, and no partial line is pending, the tail adopts it at the old offset and reads only appended bytes. Changed prefixes, shorter replacements, rotations and pending fragments keep the previous reconnect-from-zero behaviour.
 - **Verification:** `testAppendOnlyRewriteIsAdoptedAtThePreviousOffset` fails on main by replaying `a,b,c`; `testRewriteThatChangesThePrefixStillStartsANewFile` guards against over-adoption; the existing tight-limit, rename and rollback tests stay green.
 - **Remaining:** BUG-14 descriptor recovery still depends on this anchor-adoption path landing first.
+
+### BUG-27 The search menu's Recents item crashes the app
+
+- **Pull request:** #109 · branch `codex/search-menu-crash`
+- **Implemented scope:** the template gave the item tagged `NSSearchField.recentsMenuItemTag` the field's own target and action, so activating it sent `searched:` with the `NSMenuItem` as the sender and `searched` read `sender.stringValue`, which `NSMenuItem` does not implement (`NSInvalidArgumentException: -[NSMenuItem stringValue]: unrecognized selector`). `NSSearchField` constructs its dynamic menu from the template and manages the tagged items itself; the wiring is removed, and `searched` now accepts `Any` and ignores senders that are not a search field.
+- **Verification:** `testRecentsMenuTaggedItemsAreNotWiredToTheSearchAction` pins that the recents and clear items carry no action; `testSearchedUpdatesTheBindingForAFieldAndIgnoresOtherSenders` pins the real-field path and the non-field guard. Full suite 111 tests, 0 failures.
+- **Remaining:** the template's Clear Recent Searches item also has no explicit action and relies on `NSSearchField`'s tag handling; click it once in the shipped app to confirm and wire it if it does nothing. UX-03's checkable search-menu items must build on this template.
+
+### BUG-26 Formatted JSON can duplicate the message
+
+- **Pull request:** #112 · branch `codex/json-inspector-duplication`
+- **Implemented scope:** `inspectorLines` now splices on the raw header when it ends with the parsed message, otherwise on its ANSI-stripped visible form, so a raw header ending in a reset escape no longer produces a second copy of the message. A host header unrelated to the message keeps the separate formatted line, and `Copy Entry` and raw export are unchanged.
+- **Verification:** `testPrettyInspectorSplicesAnANSIRawHeaderWithoutDuplicatingTheMessage` fails on main with two lines and now asserts one line with the visible header prefix and the formatted suffix, with `fullText` still returning the raw header; `testPrettyInspectorKeepsAnUnrelatedHostHeaderSeparate` pins the two-line form. Full suite 121 tests, 0 failures.
+- **Remaining:** none known; the “track the message range explicitly” alternative in the theme entry is unnecessary for this fix.
 
 ## Merged implementations
 
@@ -139,7 +154,7 @@ The full implementation design and validation live in each PR description. These
 
 - **Pull request:** #88
 - **Implemented scope:** The filter summary exposed the unknown-level dash, unfiltered exports used a misleading suffix, text-size menu items stayed enabled at clamps, and Save used the key window rather than its owner. Implement (a), (c), (d) and (f): Unclassified wording, -export.log versus -filtered.log, explicit size-validation flags, and a weak host-window closure for sheets and alerts. Items (b) and (e), rate grammar and formatted footer counts, are implemented with VIS-06; no BUG-16 work remains separately open.
-- **Follow-ups and caveats:** The "Unclassified" wording duplicates the VoiceOver name kept private inside LogViewerUI, so a rename must touch both. View > Actual Text Size is now disabled at 1x. `FileLogView.hostWindow` defaults to `{ nil }` so view tests and previews compile; the panels then run standalone.
+- **Follow-ups and caveats:** The "Unclassified" wording duplicates the VoiceOver name kept private inside LogViewerUI, so a rename must touch both; one internal `LogLevel.diagnosticName` shared by the accessibility label and the filter description would remove the duplication. View > Actual Text Size is now disabled at 1x. `FileLogView.hostWindow` defaults to `{ nil }` so view tests and previews compile; the panels then run standalone.
 
 ### BUG-17 Bound regex highlighting and projection evaluation
 
@@ -298,6 +313,8 @@ The full implementation design and validation live in each PR description. These
 
 - **Measured mechanism:** `.reportProgress` aborted both `(a+)+b` on 64 `a`s and `^OK|(?:a|[a]a)+b` at a 50 ms deadline in the macOS experiment. The older 64-character run exceeding 20 s was unbounded; it does not describe #74. Linux corelibs remains unverified.
 
+- **Class-overlap evidence (2026-11-30):** overlapping character classes are another accepted family: `^([a-z]|[a])+$`, `^([a-c]|[a])+$` and `^(?:[a-z]|[a])+$` all pass `isSafe` and take about 0.52-0.74 s on a 24-character failing line, because `hasAmbiguousAlternation` only compares branch strings for prefix relationships and cannot see class overlap. This is further evidence for the documented decision to treat the deadline as the primary protection rather than reopen atom-wise overlap analysis.
+
 ### BUG-18 The regex guard rejects common safe patterns
 
 - **Severity:** medium · **Effort:** M
@@ -361,6 +378,17 @@ The full implementation design and validation live in each PR description. These
 - **Proposal:** Track the message range explicitly, or splice on the parsed header form when the visible header and raw header agree. Keep `Copy Entry` and raw export unchanged, and keep the documented two-line form for hosts that supply a raw header independent of the message.
 - **Verification:** Fixtures with ANSI in the header and with an unknown level token; assert the inspector lines contain the message exactly once.
 - **Risks:** Hosts that pass a raw header unrelated to the message must keep the separate formatted line.
+
+### BUG-27 The search menu's Recents item crashes the app
+
+- **Severity:** high · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogSearchField.swift:63-78` (`recentsMenu`), `:90-92` (`searched`).
+- **Problem:** the template gave the item tagged `NSSearchField.recentsMenuItemTag` the field's own target and action (`recents.target = field.target; recents.action = field.action`). Activating **Recents** in the search field's search menu sends `searched:` with the `NSMenuItem` as the sender; `searched` was declared `func searched(_ sender: NSSearchField)` and read `sender.stringValue`, which `NSMenuItem` does not implement. The app terminates with `NSInvalidArgumentException: -[NSMenuItem stringValue]: unrecognized selector`. `NSSearchField` only uses the template to construct its dynamic menu and manages the tagged items itself, so the wiring is wrong as well as fatal.
+- **Impact:** A reachable crash from the first-party search menu; no log data is lost, but the window closes.
+- **Proposal:** Do not wire the tagged items; let the field manage them. Make `searched` accept `Any` and ignore senders that are not a search field so no future sender can crash it. Add a regression test that activates the item and that the template's tagged items carry no action.
+- **Verification:** An out-of-tree AppKit probe that builds the same template and activates the item reports `action=Optional(searched:)`, no submenu, and the exact exception above. In the package, `testRecentsMenuTaggedItemsAreNotWiredToTheSearchAction` and `testSearchedUpdatesTheBindingForAFieldAndIgnoresOtherSenders` pin the fix; full suite green.
+- **Risks:** Removing the action changes what the Recents item does; confirm that recent searches still populate and that Clear Recent Searches still works. UX-03's checkable search-menu items must re-apply the template after any change.
+- **Related work:** UX-03 owns the search field's command handoff and its checkable menu items; this entry owns the crash and the template contract.
 
 ## Performance and stutter
 
@@ -754,7 +782,7 @@ per-window leak was found.
 
 - **Severity:** low · **Effort:** S
 - **Where:** `Sources/LogViewerUI/LogEntryList.swift:101` (`showMetadata = entries.contains(where: \.isStructured)` in `list(loggerWidth:)`); `Sources/LogBop/FileLogView.swift:70` (passes `filter.entries`); `Sources/LogViewerUI/LogEntryViews.swift:109-120` (column branches)
-- **Problem:** `showMetadata` follows the displayed, filtered entries, so every row's layout flips when (a) the first AEM-format line arrives in a capture that held only plain lines (a process printing plain startup output before its logging framework starts), (b) a filter leaves only plain rows in a mixed file (a query matching only stdout lines, or only the `?` level) and again when it clears, or (c) retention evicts the last structured entry. A flip adds or removes the time (about 89 pt), level (38 pt) and logger (20% of the width) columns, moves messages about 355 pt at 1020 pt and rewraps wrapped rows.
+- **Problem:** `showMetadata` follows the displayed, filtered entries, so every row's layout flips when (a) the first AEM-format line arrives in a capture that held only plain lines (a process printing plain startup output before its logging framework starts), (b) a filter leaves only plain rows in a mixed file (a query matching only stdout lines, or only the `?` level) and again when it clears, or (c) retention evicts the last structured entry. A flip adds or removes the time (about 89 pt), level (38 pt) and logger (20% of the width) columns, moves messages about 355 pt at 1020 pt and rewraps wrapped rows. Even without a flip, a plain row in a structured capture reserves the blank time and logger columns: in the inspected 1020 pt window a structured message starts at x=823 while a plain message starts at x=464, so plain rows lose about 360 pt (36% of the list width). Stable columns and readable plain rows are in tension; the proposal below picks stability, so the waste is accepted unless a capture-level mode is added.
 - **Impact:** Rows jump sideways as you type or clear a query, and with follow paused, rows above the viewport change height, so you lose your place.
 - **Proposal:** Make the mode monotonic per capture inside `LogEntryList`, with no public API change:
   1. Detect with VIS-01's one-pass `LogRowColumns(entries)` (before VIS-01, with the existing structured check).
@@ -1823,6 +1851,16 @@ per-window leak was found.
 - **Proposal:** `LogFileTail.anchorMatches` subtracts `anchor.count` from `offset`; today `anchor.count <= offset` always holds, but the invariant is undocumented and an underflow would trap.
 - **Verification:** Document ownership and assert the internal invariant; exercise opening, rollback, BOM and replacement paths.
 - **Risks:** Use assertions only for this internal invariant, not external-input validation.
+
+### BUG-28 Level counts can read 10% above the documented cap
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogAccumulator.trim`, `LogLevelFilter` help and accessibility value
+- **Problem:** `trim()` drops in chunks only when the excess exceeds `maximumEntries / 10`, so a capture can hold up to `maximumEntries + maximumEntries / 10` entries (44,000 at the app's 40,000 cap). The README says “about 40,000”, which is accurate, but the pill help and accessibility value expose the exact number without saying it is an approximation.
+- **Impact:** A user comparing the pill total with the documented cap sees a small discrepancy.
+- **Proposal:** Prefer wording over behaviour change: say “about N entries” in the pill help and keep the chunked amortized trim. If exactness matters more, drop the excess as soon as it appears and update the README and this document.
+- **Verification:** A `LogBuffer` test pins the exact maximum retained count for a small cap; a help-text test asserts the approximation wording.
+- **Risks:** Changing the trim changes retention behaviour documented in the README and above; the chunked trim is deliberate.
 
 ## Checked and dismissed
 
