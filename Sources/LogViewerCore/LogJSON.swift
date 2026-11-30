@@ -9,7 +9,7 @@ public enum LogJSON {
         guard trimmed.hasPrefix("{") || trimmed.hasPrefix("["),
               let data = trimmed.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data, options: []),
-              let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+              let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let string = String(data: pretty, encoding: .utf8) else { return nil }
         return string
     }

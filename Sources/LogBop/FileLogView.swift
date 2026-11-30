@@ -6,6 +6,10 @@ import SwiftUI
 struct FileLogView: View {
     let session: FileLogSession
     @Bindable var viewState: LogViewState
+    /// The window hosting this view, which owns the save panel and export
+    /// alerts. `NSApp.keyWindow` can be a different window, or none. Without
+    /// a host, as in previews and view tests, both run as standalone windows.
+    var hostWindow: () -> NSWindow? = { nil }
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
@@ -34,7 +38,9 @@ struct FileLogView: View {
                 }
             }
             Divider()
-            statusBar
+            LogStatusBar(status: session.status, visibleCount: filter.isFiltering ? nil : filter.entries.count,
+                         totalCount: session.entries.count, omitsOlderEntries: session.trimmed,
+                         fileSize: session.fileSize, entriesPerSecond: session.entriesPerSecond)
         }
         .task { await session.read() }
         .onChange(of: session.revision, initial: true) { _, _ in refresh() }
@@ -71,7 +77,7 @@ struct FileLogView: View {
                      follow: viewState.follow && rowsAreCurrent, wrap: viewState.wrap,
                      selectedEntry: selectedEntry, textScale: viewState.textScale, showsRowSeparators: false,
                      jumpRequest: viewState.jumpRequest, focusRequest: focusRequest,
-                     selection: $selection,
+                     selection: userSelection,
                      expanded: $expanded, onCopy: copyEntry, onKeyboardCopy: copyEntry,
                      onCopyContext: rowsAreCurrent ? copyContext : nil,
                      onCopyJSON: rowsAreCurrent ? copyEntryJSON : nil,
@@ -105,13 +111,27 @@ struct FileLogView: View {
                     Label(arrivals > 0 ? "\(arrivals) new \(arrivals == 1 ? "entry" : "entries")" : "Jump to Latest",
                           systemImage: "arrow.down.to.line")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MemphisPalette.aqua)
+                .buttonStyle(MemphisProminentButtonStyle(accent: MemphisPalette.aqua,
+                                                         backdrop: MemphisPalette.logSurface(colorScheme)))
                 .help("Jump to the newest entry (⌘↓)")
                 .accessibilityIdentifier("log-jump-to-latest")
                 .padding(12)
             }
         }
+    }
+
+    /// The entry list writes this binding for user changes (click, arrow keys,
+    /// Escape), so picking an older row pauses follow here rather than in
+    /// `onChange(of: selection)`: Find Next, `refresh()` and capture resets
+    /// assign `selection` directly and stay out of it, and the pause lands
+    /// in the same update that opens the inspector, before the shortened
+    /// list could pin the tail again.
+    private var userSelection: Binding<LogEntry.ID?> {
+        Binding(get: { selection }, set: { id in
+            viewState.userDidSelect(id, displayedTailID: filter.entries.last?.id,
+                                    sessionTailID: session.entries.last?.id)
+            selection = id
+        })
     }
 
     private var navigationReady: Bool {
@@ -184,7 +204,7 @@ struct FileLogView: View {
                 }))
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 160)
-                    .help("Filter logs with structured logger names")
+                    .help("Show entries whose logger contains this text, ignoring case")
                 if query.loggerIsExact {
                     Button {
                         query.loggerIsExact = false
@@ -200,7 +220,7 @@ struct FileLogView: View {
                     viewState.setFollow($0, tailID: session.entries.last?.id)
                 })) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
-                    .help("Follow new entries. Scrolling up pauses follow.")
+                    .help("Follow new entries. Scrolling up or selecting an older row pauses follow.")
                     .accessibilityLabel("Follow new entries")
                 Toggle(isOn: $viewState.wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
@@ -215,20 +235,16 @@ struct FileLogView: View {
 
     @ViewBuilder private var emptyState: some View {
         if !query.isValid {
-            ContentUnavailableView {
-                Label(regexError, systemImage: "exclamationmark.magnifyingglass")
-            } description: {
-                Text(query.isComplex ? "Simplify the pattern or switch to literal search." : "Edit the pattern to continue.")
-            } actions: {
-                Button("Reset Filters", action: resetFilters)
-            }
+            patternProblem(regexError, hint: query.isComplex ? Self.simplifyPatternHint : "Edit the pattern to continue.")
         } else if filter.isFiltering {
             ProgressView("Filtering log…")
+        } else if filter.isRegexTooSlow {
+            patternProblem("Regular expression is too slow for this log", hint: Self.simplifyPatternHint)
         } else if !session.entries.isEmpty {
             ContentUnavailableView {
                 Label("No matching entries", systemImage: "line.3.horizontal.decrease.circle")
             } description: {
-                Text(filterDescription)
+                Text(Self.filterDescription(for: query))
             } actions: {
                 Button("Reset Filters", action: resetFilters)
             }
@@ -249,11 +265,24 @@ struct FileLogView: View {
         }
     }
 
+    private func patternProblem(_ title: String, hint: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.magnifyingglass")
+        } description: {
+            Text(hint)
+        } actions: {
+            Button("Reset Filters", action: resetFilters)
+        }
+    }
+
+    private static let simplifyPatternHint = "Simplify the pattern or switch to literal search."
+
     private var regexError: String {
         query.isComplex ? "Regular expression is too complex" : "Invalid regular expression"
     }
 
-    private var filterDescription: String {
+    /// The empty-state sentence naming the filters that hide every entry.
+    static func filterDescription(for query: LogQuery) -> String {
         var filters: [String] = []
         if !query.text.isEmpty {
             let kind = query.isRegex ? "pattern" : "text"
@@ -264,13 +293,17 @@ struct FileLogView: View {
             filters.append("\(kind) \(quotedFilter(query.logger))")
         }
         if query.levels.count < LogLevel.allCases.count {
-            let levels = LogLevel.allCases.filter { query.levels.contains($0) }.map(\.label)
+            // The unknown level's chip label is an em dash, which reads as
+            // stray punctuation in a sentence. Use the level filter's spoken
+            // name instead.
+            let levels = LogLevel.allCases.filter { query.levels.contains($0) }
+                .map { $0 == .unknown ? "Unclassified" : $0.label }
             filters.append(levels.isEmpty ? "no levels selected" : "levels \(levels.joined(separator: ", "))")
         }
         return filters.isEmpty ? "Adjust your search or filters." : "Active filters include \(filters.joined(separator: " and "))."
     }
 
-    private func quotedFilter(_ value: String) -> String {
+    private static func quotedFilter(_ value: String) -> String {
         let end = value.index(value.startIndex, offsetBy: 80, limitedBy: value.endIndex) ?? value.endIndex
         return "“\(value[..<end])\(end < value.endIndex ? "…" : "")”"
     }
@@ -282,54 +315,6 @@ struct FileLogView: View {
         updated.loggerIsExact = false
         updated.levels = Set(LogLevel.allCases)
         query = updated
-    }
-
-    private var statusBar: some View {
-        HStack(spacing: 10) {
-            switch session.status {
-            case .opening, .reading:
-                Label("Reading", systemImage: "hourglass")
-            case .watching:
-                Label("Watching file", systemImage: "dot.radiowaves.left.and.right")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(MemphisPalette.ink)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(MemphisPalette.aqua, in: RoundedRectangle(cornerRadius: 4))
-            case .waitingForFile:
-                Label("Waiting for file", systemImage: "clock")
-            case .failed(let message):
-                Label("Read failed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange).help(message)
-            }
-            Text(filter.isFiltering ? "Filtering…" : "\(filter.entries.count) of \(session.entries.count) entries")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            if session.trimmed {
-                Text("Older entries omitted").foregroundStyle(.secondary)
-            }
-            if let size = session.fileSize {
-                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file))
-                    .foregroundStyle(.secondary)
-                    .help("File size")
-            }
-            if session.entriesPerSecond > 0.5 {
-                BopMeter(rate: session.entriesPerSecond)
-                Text("\(session.entriesPerSecond, specifier: "%.0f") entries/s")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .help("New entries per second")
-            }
-            Spacer()
-            Text(session.url.path)
-                .lineLimit(1)
-                .truncationMode(.head)
-                .foregroundStyle(.tertiary)
-                .help(session.url.path)
-        }
-        .font(.caption)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(MemphisPalette.panel(colorScheme))
     }
 
     private var selectedEntry: LogEntry? {
@@ -371,14 +356,20 @@ struct FileLogView: View {
 
     private var canExport: Bool { rowsAreCurrent && !filter.entries.isEmpty }
 
+    /// The suggested export name. Unfiltered exports still get a suffix:
+    /// the bare source name would only be rejected after the overwrite prompt.
+    static func exportFileName(for source: URL, query: LogQuery) -> String {
+        source.deletingPathExtension().lastPathComponent + (query.isEmpty ? "-export.log" : "-filtered.log")
+    }
+
     private func save() {
         guard canExport else { return }
         let entries = filter.entries
         let original = session.url
+        let hostWindow = self.hostWindow
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = session.url.deletingPathExtension().lastPathComponent + "-filtered.log"
-        guard let window = NSApp.keyWindow else { return }
-        panel.beginSheetModal(for: window) { response in
+        panel.nameFieldStringValue = Self.exportFileName(for: session.url, query: query)
+        let export: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let destination = panel.url else { return }
             Task { @MainActor in
                 do {
@@ -392,10 +383,15 @@ struct FileLogView: View {
                         try Data(text.utf8).write(to: destination, options: .atomic)
                     }.value
                 } catch {
-                    NSAlert(error: error).beginSheetModal(for: window, completionHandler: nil)
+                    // The window may have closed while the export ran.
+                    let alert = NSAlert(error: error)
+                    if let window = hostWindow() { alert.beginSheetModal(for: window, completionHandler: nil) }
+                    else { alert.runModal() }
                 }
             }
         }
+        if let window = hostWindow() { panel.beginSheetModal(for: window, completionHandler: export) }
+        else { panel.begin(completionHandler: export) }
     }
 }
 
