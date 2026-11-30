@@ -468,7 +468,10 @@ public struct LogQuery: Equatable, Sendable {
             || (includeDetails && entry.details.contains { matches(ANSIText.visibleText(in: $0)) })
     }
 
+    /// Contains mode ignores case without the system locale, like text
+    /// search: a Turkish locale would fold "I" to a dotless "ı" and hide
+    /// `IndexService` from the filter "index".
     func matchesLogger(_ name: String) -> Bool {
-        logger.isEmpty || (loggerIsExact ? name == logger : name.localizedCaseInsensitiveContains(logger))
+        logger.isEmpty || (loggerIsExact ? name == logger : name.range(of: logger, options: .caseInsensitive) != nil)
     }
 }
