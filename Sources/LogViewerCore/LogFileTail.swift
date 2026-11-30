@@ -23,12 +23,17 @@ public final class LogFileTail {
     private let historyBytes: Int
     private let chunkSize = 64 * 1024
     private let fragmentLimit = 64 * 1024
-    private var file: FileHandle?
-    private var identity: Identity?
-    private var offset: UInt64 = 0
-    private var anchor = Data()
-    private var fragment = Data()
-    private var skipLeadingFragment = false
+    private let readChunk: (FileHandle, Int) throws -> Data?
+    private var state = State()
+
+    private struct State {
+        var file: FileHandle?
+        var identity: Identity?
+        var offset: UInt64 = 0
+        var anchor = Data()
+        var fragment = Data()
+        var skipLeadingFragment = false
+    }
 
     private struct Identity: Equatable {
         var device: dev_t
@@ -40,13 +45,33 @@ public final class LogFileTail {
         }
     }
 
-    public init(url: URL, historyLines: Int = 40_000, historyBytes: Int = 8 * 1024 * 1024) {
+    public convenience init(url: URL, historyLines: Int = 40_000, historyBytes: Int = 8 * 1024 * 1024) {
+        self.init(url: url, historyLines: historyLines, historyBytes: historyBytes) {
+            try $0.read(upToCount: $1)
+        }
+    }
+
+    init(url: URL, historyLines: Int = 40_000, historyBytes: Int = 8 * 1024 * 1024,
+         readChunk: @escaping (FileHandle, Int) throws -> Data?) {
         path = url.path
+        self.readChunk = readChunk
         self.historyLines = max(1, historyLines)
         self.historyBytes = max(1, historyBytes)
     }
 
     public func poll() throws -> Update {
+        // A throwing poll publishes no bytes. Keep the old descriptor and
+        // bookkeeping so a retry can seek to the last published offset.
+        let previous = state
+        do {
+            return try pollFile()
+        } catch {
+            state = previous
+            throw error
+        }
+    }
+
+    private func pollFile() throws -> Update {
         var update = Update(lines: [], fragment: nil, previousFragment: nil, startsNewFile: false, atEnd: true,
                             waitingForFile: false, omittedOlderLines: false)
         var pathInfo = stat()
@@ -54,18 +79,18 @@ public final class LogFileTail {
             let error = errno
             guard error == ENOENT else { throw failure(error) }
             update.waitingForFile = true
-            if let file { try read(file, into: &update) }
+            if let file = state.file { try read(file, into: &update) }
             return update
         }
         guard pathInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
 
-        if let file, let identity {
+        if let file = state.file, let identity = state.identity {
             if Identity(pathInfo) != identity {
                 // Drain the renamed descriptor before letting bytes from its
                 // replacement enter the parser.
                 try read(file, into: &update)
                 if !update.lines.isEmpty || !update.atEnd { return update }
-            } else if UInt64(pathInfo.st_size) >= offset, try anchorMatches(in: file) {
+            } else if UInt64(pathInfo.st_size) >= state.offset, try anchorMatches(in: file) {
                 try read(file, into: &update)
                 return update
             }
@@ -78,7 +103,7 @@ public final class LogFileTail {
             update.waitingForFile = true
             return update
         }
-        if let file { try read(file, into: &update) }
+        if let file = state.file { try read(file, into: &update) }
         return update
     }
 
@@ -93,19 +118,15 @@ public final class LogFileTail {
         guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
         // The history limit applies to data that predates this capture.
         // Every byte in an observed replacement belongs to the live stream.
-        let start = file == nil ? try historyStart(in: handle, end: UInt64(info.st_size)) : (offset: UInt64(0), partial: false)
+        let start = state.file == nil ? try historyStart(in: handle, end: UInt64(info.st_size)) : (offset: UInt64(0), partial: false)
         try handle.seek(toOffset: start.offset)
 
-        if file != nil {
+        if state.file != nil {
             update.startsNewFile = true
             update.previousFragment = fragmentText
         }
-        file = handle
-        identity = Identity(info)
-        offset = start.offset
-        anchor.removeAll(keepingCapacity: true)
-        fragment.removeAll(keepingCapacity: true)
-        skipLeadingFragment = start.partial
+        state = State(file: handle, identity: Identity(info), offset: start.offset,
+                      skipLeadingFragment: start.partial)
         update.omittedOlderLines = start.offset > 0
     }
 
@@ -131,36 +152,36 @@ public final class LogFileTail {
     }
 
     private func anchorMatches(in file: FileHandle) throws -> Bool {
-        guard !anchor.isEmpty else { return true }
+        guard !state.anchor.isEmpty else { return true }
         // A short overlap detects copy-truncate even if new bytes have already
         // grown the file past the previous offset.
-        try file.seek(toOffset: offset - UInt64(anchor.count))
-        let previous = try file.read(upToCount: anchor.count)
-        return previous == anchor
+        try file.seek(toOffset: state.offset - UInt64(state.anchor.count))
+        let previous = try file.read(upToCount: state.anchor.count)
+        return previous == state.anchor
     }
 
     private func read(_ file: FileHandle, into update: inout Update) throws {
-        try file.seek(toOffset: offset)
+        try file.seek(toOffset: state.offset)
         // Bound each publication so a writer cannot create an unbounded batch.
         for _ in 0..<8 {
-            guard let data = try file.read(upToCount: chunkSize), !data.isEmpty else {
+            guard let data = try readChunk(file, chunkSize), !data.isEmpty else {
                 update.fragment = fragmentText
                 return
             }
-            offset += UInt64(data.count)
-            anchor = Data((anchor + data.suffix(256)).suffix(256))
+            state.offset += UInt64(data.count)
+            state.anchor = Data((state.anchor + data.suffix(256)).suffix(256))
             var start = data.startIndex
             for index in data.indices where data[index] == 10 {
-                if skipLeadingFragment {
-                    skipLeadingFragment = false
+                if state.skipLeadingFragment {
+                    state.skipLeadingFragment = false
                 } else {
                     appendFragment(data[start..<index])
                     update.lines.append(fragmentText ?? "")
                 }
-                fragment.removeAll(keepingCapacity: true)
+                state.fragment.removeAll(keepingCapacity: true)
                 start = index + 1
             }
-            if !skipLeadingFragment { appendFragment(data[start...]) }
+            if !state.skipLeadingFragment { appendFragment(data[start...]) }
         }
         update.atEnd = false
         update.fragment = nil
@@ -169,11 +190,12 @@ public final class LogFileTail {
     private func appendFragment(_ data: Data) {
         // Three lookahead bytes are enough to validate a scalar that crosses
         // the clipping boundary without retaining the rest of the line.
-        let remaining = fragmentLimit + 3 - fragment.count
-        fragment.append(contentsOf: data.prefix(remaining))
+        let remaining = fragmentLimit + 3 - state.fragment.count
+        state.fragment.append(contentsOf: data.prefix(remaining))
     }
 
     private var fragmentText: String? {
+        let fragment = state.fragment
         guard !fragment.isEmpty else { return nil }
         if fragment.count <= fragmentLimit {
             let bytes = fragment.last == 13 ? fragment.dropLast() : fragment[...]

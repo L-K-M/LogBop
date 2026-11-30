@@ -1,5 +1,5 @@
 import Foundation
-import LogViewerCore
+@testable import LogViewerCore
 import XCTest
 
 final class LogFileTailTests: XCTestCase {
@@ -122,6 +122,63 @@ final class LogFileTailTests: XCTestCase {
                 XCTAssertEqual(update.lines, ["first line", "second line", "third line"])
                 XCTAssertFalse(update.omittedOlderLines)
             }
+        }
+    }
+
+    private enum ReadFailure: Error { case interrupted }
+
+    func testReadFailureAfterChunkRetriesFromLastPublishedOffset() throws {
+        try withFile { url in
+            try write("first\npart", to: url)
+            var failNextRead = false
+            var shortenNextRead = false
+            let tail = LogFileTail(url: url) { file, size in
+                if failNextRead {
+                    failNextRead = false
+                    throw ReadFailure.interrupted
+                }
+                if shortenNextRead {
+                    shortenNextRead = false
+                    failNextRead = true
+                    return try file.read(upToCount: 5)
+                }
+                return try file.read(upToCount: size)
+            }
+            XCTAssertEqual(try tail.poll().fragment, "part")
+            try append(Data("ial\nnext\ntail".utf8), to: url)
+
+            shortenNextRead = true
+            XCTAssertThrowsError(try tail.poll())
+            let retry = try tail.poll()
+            XCTAssertEqual(retry.lines, ["partial", "next"])
+            XCTAssertEqual(retry.fragment, "tail")
+            XCTAssertEqual(try tail.poll().lines, [])
+        }
+    }
+
+    func testReplacementReadFailureDoesNotConsumeBoundary() throws {
+        try withFile { url in
+            try write("old fragment", to: url)
+            var failOnReplacement = false
+            let tail = LogFileTail(url: url) { file, size in
+                let data = try file.read(upToCount: size)
+                if failOnReplacement, let data, !data.isEmpty { throw ReadFailure.interrupted }
+                return data
+            }
+            XCTAssertEqual(try tail.poll().fragment, "old fragment")
+            try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("1"))
+            try write("new file\n", to: url)
+
+            failOnReplacement = true
+            XCTAssertThrowsError(try tail.poll())
+            failOnReplacement = false
+            let retry = try tail.poll()
+            XCTAssertTrue(retry.startsNewFile)
+            XCTAssertEqual(retry.previousFragment, "old fragment")
+            XCTAssertEqual(retry.lines, ["new file"])
+            let next = try tail.poll()
+            XCTAssertFalse(next.startsNewFile)
+            XCTAssertEqual(next.lines, [])
         }
     }
 
