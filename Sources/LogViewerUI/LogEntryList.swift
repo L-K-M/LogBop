@@ -77,7 +77,7 @@ public struct LogEntryList<TailMarker: View>: View {
         if !entry.logger.isEmpty {
             Button("Show Only \(entry.shortLogger)") { onFilterLogger(entry.logger) }
         }
-        Button("Search for This Message") { onSearch(entry.message) }
+        Button("Search for This Message") { onSearch(ANSIText.visibleText(in: entry.message)) }
     }
 
     private func list(loggerWidth: CGFloat) -> some View {

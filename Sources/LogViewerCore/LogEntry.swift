@@ -452,16 +452,20 @@ public struct LogQuery: Equatable, Sendable {
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
-            // The header line covers the timestamp, level token, thread,
-            // logger and message, matching regex mode's raw-line semantics.
-            if entry.headerLine.range(of: text, options: options) != nil { return true }
-            return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
+            return matchesSearchText(in: entry) { $0.range(of: text, options: options) != nil }
         }
         guard let regex = compiled ?? self.regex else { return false }
         func test(_ value: String) -> Bool {
             regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
         }
-        return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+        return matchesSearchText(in: entry, where: test)
+    }
+
+    /// Match the whole displayed header or an individual displayed detail
+    /// line. ANSI controls are presentation data and remain in the raw entry.
+    func matchesSearchText(in entry: LogEntry, where matches: (String) -> Bool) -> Bool {
+        matches(ANSIText.visibleText(in: entry.headerLine))
+            || (includeDetails && entry.details.contains { matches(ANSIText.visibleText(in: $0)) })
     }
 
     func matchesLogger(_ name: String) -> Bool {

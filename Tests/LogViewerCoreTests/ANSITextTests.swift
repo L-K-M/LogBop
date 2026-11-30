@@ -55,6 +55,33 @@ final class ANSITextTests: XCTestCase {
         XCTAssertEqual(styled.runs.map(\.style.foreground), [nil, nil, nil, nil, nil, nil, nil, nil, .indexed(1)])
     }
 
+    func testAnsiSearchMatchesTheVisibleHeaderAndDetailsButKeepsRawExport() {
+        let message = "error \(escape)[31mopening\(escape)[0m file"
+        let detail = "at subsys.\(escape)[1mstart\(escape)[0m"
+        let entry = LogEntry(id: 1, timestamp: "09.10.2026 14:23:45.123", level: .error, thread: "main",
+                             logger: "a.B", message: message, details: [detail], isStructured: true)
+
+        func assertMatch(_ text: String, regex: Bool = false, details: Bool = false, expected: Bool = true) {
+            var query = LogQuery()
+            query.text = text
+            query.isRegex = regex
+            query.includeDetails = details
+            var projection = LogProjection()
+            projection.update([entry], query: query)
+            XCTAssertEqual(query.matches(entry), expected, text)
+            XCTAssertEqual(!projection.entries.isEmpty, expected, text)
+        }
+
+        assertMatch("] a.B error opening")
+        assertMatch(#"^09.*a\.B error opening file$"#, regex: true)
+        assertMatch("^at subsys.start$", regex: true, details: true)
+        assertMatch("subsys.start", details: true)
+        assertMatch("subsys.start", expected: false)
+        assertMatch("[31m", expected: false)
+        XCTAssertEqual(entry.fullText, entry.headerLine + "\n" + detail)
+        XCTAssertTrue(entry.headerLine.hasSuffix(message))
+    }
+
     func testMalformedEscapesKeepAdjacentUnicodeAndLines() {
         XCTAssertEqual(ANSIText.visibleText(in: "a\(escape)[3🪩b"), "a🪩b")
         XCTAssertEqual(ANSIText.visibleText(in: "a\(escape)]unfinished\nnext"), "a]unfinished\nnext")
