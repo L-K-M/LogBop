@@ -2,7 +2,7 @@
 
 This is the consolidated design and engineering backlog for future LogBop work. Pick open work here, preserve the stated constraints, and verify the proposed behavior before changing it. Entries record severity, effort (S: a focused few hours; M: about a day; L: several days or a design decision), location, problem, impact, proposal, verification and risks; estimates for older-only entries are planning judgments. “Plausible” marks claims that still need confirmation.
 
-File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #103 on 2026-11-30. Additional review-backed PRs (#98, #99, #101, #102, #104, #105, #106, #107, #108, #109, #110, #112) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks. Entries marked `CR-` were added by the 2026-11-30 Codex review; the prefix keeps them distinct from concurrently edited IDs.
+File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #114 on 2026-11-30. Additional review-backed PRs (#98, #99, #101, #102, #104, #105, #106, #107, #108, #109, #110, #112) are recorded under Open implementation PRs until they land, and their entries are removed from the open lists so the work is not duplicated. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks. Entries marked `CR-` were added by the 2026-11-30 Codex review and entries marked `GPT-` by the concurrent 2026-11-30 GPT-5 review; the prefixes keep them distinct from concurrently edited IDs.
 
 A 2026-11-30 independent review fuzzed the core against its public invariants (3,000 literal and 500 regex `LogProjection` trials with incremental updates, query changes, growing details and retention trims; 400 randomized `LogBuffer` captures; 2,000 literal-versus-regex comparisons; 5,000 randomized `ANSIText`/`LogText` inputs) and found no divergence from `LogQuery.matches`, no count mismatches and no crashes. It did find BUG-27 and sharpened BUG-17 and VIS-16 below.
 
@@ -17,8 +17,8 @@ A 2026-11-30 independent review fuzzed the core against its public invariants (3
 - **UX-02 Exclude noisy loggers and invert text matching** · high · M: high-impact filtering with Core-first deterministic tests.
 - **UX-06 Add menu actions, Undo and window intents** · medium · S (first slice): small menu slice and state ownership unblock navigation and restoration.
 - **UX-01 Reveal matches and show context** · high · M: high-impact investigation workflow; index reveal unblocks error stepping.
-- **UX-04 Solo levels and apply severity presets** · medium · S: daily workflow improvement with small pure-policy tests.
-- **UX-11 Report match wraps and action outcomes** · medium · S: clear feedback with exact navigation test values.
+- **GPT-01 Treat DEL and C1 controls as control sequences** · low · S: `ANSIText` currently ignores `0x7F` and `0x80`–`0x9F`, so they can hide a level or corrupt search.
+- **GPT-02 Restore the table grid style unconditionally** · low · S: `GridStyle.restore` only restores when `gridStyleMask` is empty, so a second writer's style is lost.
 - **FEAT-01 Clear display reversibly** · medium · M: concrete reproduction workflow with bounded ID predicates.
 - **VIS-05 Adapt ANSI foregrounds and explicit pairs** · medium · S: restores readability with exact RGB checks.
 - **VIS-10 Scale the inspector with row text** · medium · S (first slice): first S-sized change fixes a direct reading preference failure.
@@ -28,7 +28,7 @@ A 2026-11-30 independent review fuzzed the core against its public invariants (3
 - **BUG-20 Make recent menus probe-free** · medium · S: finishes availability caching after the shortcut fix.
 - **BUG-07 Discover custom and dual Homebrew prefixes** · medium · S: finishes advertised shortcuts with filesystem fixtures and unique titles.
 - **UX-09 Disambiguate log names and show welcome recents** · medium · M: pure display-name logic can ship before the larger welcome change.
-- **VIS-12 Make the meter react at normal rates** · low · S: small measured mapping and light-mode contrast improvements.
+- **UX-11 Confirm copies and saves** · medium · S: the remaining UX-11 scope; `copy(format:)` reports no outcome and saves are silent.
 - **FUN-03 Track last arrival, quiet and bursts** · medium · M: testable clock-based logic supplies shared arrival counts.
 - **UX-19 Clear Recent Searches has no action** · low · S: verify and wire or remove the dead menu item.
 
@@ -260,6 +260,24 @@ The full implementation design and validation live in each PR description. These
 - **Implemented scope:** `LogEntryList` resolved each row's separator by walking backwards through earlier entries, which is quadratic in a long run of undated rows. `LogDateSeparators.separators(_:)` computes the separator map once per list build in one forward pass; rows look it up by entry ID. This fully covers the finding.
 - **Follow-ups and caveats:** The helper is internal to `LogViewerUI`. It scans every entry once per body evaluation, so a body that changes often still pays O(n); PERF-01's body-invalidation work would remove that.
 
+### UX-04 Solo levels and apply severity presets
+
+- **Pull request:** #111
+- **Implemented scope:** A pure, tested `LogLevelSelection` (`solo` and `atLeast`), Option-click solo with a second click restoring every level, a per-pill context menu (Show Only, Show and More Severe, Show All Levels) mirrored by named accessibility actions, and View > Levels presets on Cmd-1…Cmd-5 plus Clear Filters on Cmd-6 routed through `LogViewState` request counters. `atLeast` excludes `.unknown`.
+- **Follow-ups and caveats:** The status-bar “Filtered · Clear” chip from the original proposal is not included; Clear Filters is a menu command. `NSEvent.modifierFlags` inside the Button action carries the Option click; verify with a real click.
+
+### VIS-12 Make the meter react at normal rates
+
+- **Pull request:** #113
+- **Implemented scope:** `BopMeter.level(forRate:)` maps logarithmically (0 at rest, about 0.35 at 1/s, about 0.59 at 10/s, 1 at 200/s and above); the bars pulse from the publication counter instead of a free-running `TimelineView`; light-mode bar and live-tail colors replace the dark-only aqua and yellow; the rate label shows one decimal below ten entries/s and pluralizes on the rounded value.
+- **Follow-ups and caveats:** The opt-in Dock-badge idea in the original entry remains open (FEAT-05).
+
+### UX-11 Report match wraps, match position, copies and saves
+
+- **Pull request:** #114
+- **Implemented scope (parts 1-3):** `LogMatchNavigation.Step` with `id`, `wrapped`, 1-based `position` and `total`; `step(in:from:forward:)` with `adjacentID` delegating to it; “3 of 17” beside the search options; a `BopToast` plus VoiceOver announcement when a find wraps; `NSSound.beep()` for no match or an invalid pattern; a lone match returns itself without a wrap.
+- **Follow-ups and caveats:** Part 4 (copy and save confirmations through a `CopyOutcome`) remains open; see the UX-11 theme entry.
+
 ## Correctness
 
 ### BUG-07 Discover custom and dual Homebrew service prefixes
@@ -271,7 +289,7 @@ The full implementation design and validation live in each PR description. These
 - **Proposal:** Extend #85's discovery to an explicit custom prefix and both marked standard installations. Deduplicate installations and destinations, and disambiguate titles, which are location IDs, so every displayed title stays unique. Preserve separate Homebrew Build Logs (`~/Library/Logs/Homebrew`) and Homebrew Services (`var/log`) destinations and availability-only rows. The service paths are Redis `var/log/redis.log`, PHP-FPM `var/log/php-fpm.log`, NGINX `var/log/nginx/error.log`, RabbitMQ `var/log/rabbitmq` (`std_out.log` and `std_error.log`), and MySQL `var/mysql/<hostname>.err`; MySQL and NGINX service blocks declare no log path, and NGINX's compiled default is expected rather than verified. PostgreSQL searches newest existing `postgresql@NN.log` for NN in 13...20, then legacy `postgres.log`.
 - **Verification:** Extend `testCrashReportsServiceLogsAndDeveloperFoldersAppearByAvailability` with a custom prefix and simultaneous `opt/homebrew/bin/brew` and `usr/local/bin/brew`, each holding distinct logs; assert both appear and titles are unique. Preserve #85's @16/@17 newest-version selection, `.apps` file/folder destinations, no Redis from build logs alone, and no `/usr/local/var/log` service label without the brew marker.
 - **Risks:** GUI launch environment may not contain HOMEBREW_PREFIX; define the configuration source rather than assuming shell startup files are read. PostgreSQL @21 will need a range update; the folder row covers it until then.
-- **Related work:** Extend #85 without repeating the completed standard-prefix fix.
+- **Related work:** Extend #85 without repeating the completed standard-prefix fix. GPT-03 notes that titles are the location IDs, so this entry must keep titles unique or move identity to the destination path.
 
 ### BUG-11 Measure and conditionally optimize logger-only filtering
 
@@ -398,6 +416,36 @@ The full implementation design and validation live in each PR description. These
 - **Verification:** An out-of-tree AppKit probe that builds the same template and activates the item reports `action=Optional(searched:)`, no submenu, and the exact exception above. In the package, `testRecentsMenuTaggedItemsAreNotWiredToTheSearchAction` and `testSearchedUpdatesTheBindingForAFieldAndIgnoresOtherSenders` pin the fix; full suite green.
 - **Risks:** Removing the action changes what the Recents item does; confirm that recent searches still populate and that Clear Recent Searches still works. UX-03's checkable search-menu items must re-apply the template after any change.
 - **Related work:** UX-03 owns the search field's command handoff and its checkable menu items; this entry owns the crash and the template contract.
+
+### GPT-01 DEL and C1 controls are not treated as control sequences
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerCore/ANSIText.swift` (`containsControlSequences`, `init`).
+- **Problem:** Only `0x1B` and C0 controls other than tab, LF and CR are stripped. DEL (`0x7F`) and C1 controls (`0x80`–`0x9F`) stay in the visible text, so a line carrying them can hide a level prefix, shift the fixed AEM offsets, or corrupt literal and regex search.
+- **Impact:** Rare in log files, but a terminal capture or a UTF-16-converted file can include them.
+- **Proposal:** Treat `0x7F` and `0x80`–`0x9F` as control bytes in `containsControlSequences` and skip them in `init`, matching the C0 rule. Keep tab, LF and CR visible.
+- **Verification:** `ANSITextTests`: a line with `0x7F` and `0x80` reports no visible text for them, keeps tab/LF/CR, and `visibleText` equals the expected string.
+- **Risks:** None known; C1 is unused in UTF-8 text but appears in some terminal captures.
+
+### GPT-02 The table grid style is not restored when another writer changes it
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogViewerUI/LogListRowSeparators.swift` (`GridStyle.restore`).
+- **Problem:** `restore` writes the saved style back only when `gridStyleMask` is empty. If another actor sets a grid style while LogBop’s override is installed, the table keeps that style after LogBop stops hiding the grid.
+- **Impact:** A host that toggles `gridStyleMask` while the list is mounted can leave the table styled unexpectedly.
+- **Proposal:** Track whether LogBop installed the override and restore the saved style whenever the marker dismantles, or restore unconditionally on that condition.
+- **Verification:** Extend `LogRowRenderingTests.testQuietRowsRestoreOriginalTableGridStyle` with a third table whose style changed while hidden.
+- **Risks:** Restoring when LogBop did not install the override would clobber a host’s style; gate on the stored original.
+
+### GPT-03 Location identity is the title
+
+- **Severity:** low · **Effort:** S
+- **Where:** `Sources/LogBop/LogLocations.swift` (`var id: String { title }`), `Sources/LogBop/LogLocationsView.swift` (`ForEach(rows)`).
+- **Problem:** Titles are unique today, but BUG-07’s custom and dual Homebrew prefixes can produce two rows with the same service title, and `ForEach` would collapse them.
+- **Impact:** A missing or duplicated shortcut after BUG-07.
+- **Proposal:** Give `LogLocation` a stable identity (the destination path is the obvious candidate) while keeping the title as the display text, or make BUG-07’s titles unique by construction.
+- **Verification:** `LogLocationTests`: two locations with the same title in one group have distinct `id`s.
+- **Risks:** `id` is used for `ForEach` identity only; no public API dependency.
 
 ## Performance and stutter
 
@@ -718,23 +766,6 @@ per-window leak was found.
 - **Risks:** Traffic-light legibility and drag regions over the art; pinned headers change scrolling.
 - **Related work:** VIS-15 retains the native/Memphis direction; UX-09 adds welcome recents.
 
-### VIS-12 The bop meter flatlines at normal rates, and live cues vanish in light mode
-
-- **Severity:** low · **Effort:** S
-- **Where:** `Sources/LogBop/BopMeter.swift:10` (`min(1, rate / 200)`), `:15` (`TimelineView`), `:28-31` (wave and bar height); `Sources/LogBop/FileLogView.swift:315-321` (shown above 0.5/s, `"%.0f entries/s"` at 317); `Sources/LogBop/LiveTailStrip.swift:12-23` (aqua dot, opacity 0.3 to 1)
-- **Problem:** Bars are `max(2, 10 * level * wave)` with the wave between 0.1 and 1.0, so every bar stays at the 2 pt floor up to 40 entries/s, also under Reduce Motion. At the live rates ANALYSIS measured (1-10 lines/s) the meter is four identical dashes, while the `TimelineView` re-evaluates it about 6.7 times a second (cheap, but pointless). In light mode the yellow and aqua bars are 1.14:1 and 1.36:1 on the panel, and the live-tail dot is 1.36:1, pulsing down to 1.12:1. The label reads '1 entries/s' between 0.5 and 1.5/s.
-- **Impact:** The app's signature playful element is dead in the common case and invisible in light mode.
-- **Proposal:**
-  1. `static func level(forRate rate: Double) -> Double`: 0 for rate ≤ 0, else `min(1, 0.25 + 0.75 * log1p(rate) / log1p(200))` (1/s ≈ 0.35, 10/s ≈ 0.59, 200/s = 1). The 0.25 floor keeps the meter visibly alive whenever it shows, which a plain log mapping (0.13 at 1/s) does not.
-  2. `BopMeter(rate:pulse:)` with `pulse = session.revision`: on `.onChange(of: pulse)`, set the bars to `level` times fixed per-bar factors (1.0, 0.8, 0.95, 0.7), then spring back to 30% of that (`.spring(response: 0.3, dampingFraction: 0.55)`). Delete the `TimelineView`; under Reduce Motion draw static bars at `level`.
-  3. Light mode: bars in VIS-03's light text colors ((196,20,110), (140,98,0), (0,118,128), (106,60,214)); dark mode keeps the bright palette. Live-tail dot: (0,118,128) in light and aqua in dark, pulsing between 0.45 and 1.0.
-  4. Label: `rate.formatted(.number.precision(.fractionLength(rate < 10 ? 1 : 0)))` plus " entries/s"; accessibility label "N entries per second".
-  An opt-in Dock badge for errors that arrive while LogBop is inactive is a separate change.
-- **Verification:** Write `BopMeterTests` first: move today's mapping into `level(forRate:)`, add the assertions and watch them fail (0.05 at 10/s), then change the formula: 0 at 0, above 0.3 at 1, above 0.5 at 10, exactly 1 at 200 and 10,000, monotonic over 0...500. Manual: `while true; do echo "INFO tick $(date)" >> /tmp/bop.log; sleep 0.2; done` bops visibly per publication; with Reduce Motion the bars stay static.
-- **Risks:** Keep animation outside the `List` and off under Reduce Motion. Publications arrive at most every 100 ms, so a short spring each stays cheap.
-- **Related work:** BopMeter has shipped; this entry fixes its common-rate mapping, contrast and event-driven feedback.
-- **Earlier delight context:** Implemented foundation: A tiny Memphis motif in the status bar that reacts quietly to the live entry rate, disabled under Reduce Motion.
-
 ### VIS-13 Stack traces render every frame alike
 
 - **Severity:** medium · **Effort:** M
@@ -854,19 +885,6 @@ per-window leak was found.
 - **Related work:** BUG-06 owns inspector stability; UX-06 owns shared state/menu intents; UX-11 owns match feedback.
 - **Earlier backlog context:** Query and capture changes retain the prior rows until the new filtered result applies. Row actions and export use applied results; BUG-06 keeps the inspector on displayed results while a query is pending. Native recents and Escape handling keep field actions within the search field. Verify this on a long live capture and under keyboard navigation. Keep exact/contains logger matching discoverable in the toolbar.
 
-### UX-04 Solo a level, apply a severity threshold, clear filters anywhere
-
-- **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerUI/LogEntryViews.swift:31-62` (`levelButton`; `:39-41` only toggles); `Sources/LogBop/FileLogView.swift:178-179` (six pills), `:223`, `:233` (the only Reset Filters buttons), `:278-285` (`resetFilters`); `Sources/LogBop/LogBop.swift:307-320` (View menu; ⌘0 is Actual Text Size at `:320`).
-- **Problem:** Showing only errors takes five clicks (W, I, D, T, ?) and five more to undo; there is no "WARN and above". `resetFilters()` lives only in the invalid-regex and no-match states, so it disappears once any row matches. No menu command or shortcut changes levels.
-- **Impact:** Severity is the most frequent filter change; Console offers Errors and Faults, lnav `:set-min-log-level`.
-- **Proposal:** Core: a pure `LogLevelSelection` (own file): `solo(_:current:)` returns `[level]`, or all `LogLevel.allCases` when `current == [level]`; `atLeast(_:)` returns `Set(LogLevel.filterable.filter { $0 >= level })`, which excludes `.unknown`. UI: Option-click solos a pill (read `NSEvent.modifierFlags` in the plain `Button` action); each pill gets a context menu (Show Only <LEVEL>; Show <LEVEL> and More Severe, omitted for ERROR and ?; Show All Levels) mirrored by `accessibilityAction(named:)`. View > Levels presets: ⌘1 Errors, ⌘2 Warnings and Above, ⌘3 Info and Above, ⌘4 Debug and Above, ⌘5 All Levels. Prefer presets to the backlog's per-level toggles, because a threshold is the common need and one level is already one click on its pill; ⌘0 stays Actual Text Size. View > Clear Filters and a status-bar chip "Filtered · Clear", shown while `!query.isEmpty`, call `resetFilters()`. Until UX-06 moves the query into `LogViewState`, deliver presets as a request value on `LogViewState`, like `jumpRequest`.
-- **Verification:** `LogLevelSelection` tests first: solo from all levels; soloing the soloed level restores all six; solo from a partial set; `atLeast(.warn) == [.warn, .error]`; `atLeast(.trace)` is every filterable level without `.unknown`. Menu check: presets and Clear Filters carry their keys and are disabled without a log window. Manual: Option-click E twice; the chip resets text, logger and levels while rows show.
-- **Risks:** `LogLevelFilter` is public, so embedders gain Option-click solo (additive). Verify modifier detection with real clicks.
-- **Related work:** This replaces per-level ⌘1…⌘5 toggles with severity presets; UX-06 exposes the same intents to menus. FUN-09 owns the session count.
-- **Earlier backlog context:** The empty state names the active filters and provides a reset that preserves search-mode settings. Invalid syntax and complexity rejection get separate messages. An already opened file with no rows has its own state.
-- **Earlier delight context:** Superseded key assignment: ⌘1…⌘5 toggle levels, plus a session “bop count” of entries followed. UX-04 deliberately uses severity presets on ⌘1…⌘5 instead of toggles; FUN-09 owns the session count.
-
 ### UX-05 Step through errors without filtering
 
 - **Severity:** medium · **Effort:** S
@@ -951,20 +969,15 @@ per-window leak was found.
 - **Risks:** With the default system setting, AppKit restores only after ⌥⌘Q, a logout with Reopen windows, or a crash, so welcome recents (UX-09) remain the everyday path. Restoration timing against `applicationDidFinishLaunching` and the frame autosave is a manual check.
 - **Related work:** UX-06 state ownership precedes filter restoration; UX-09 remains the everyday recent-file route.
 
-### UX-11 Confirm find wraps, match position, copies and saves
+### UX-11 Confirm copies and saves
 
 - **Severity:** medium · **Effort:** S
-- **Where:** `Sources/LogViewerCore/LogMatchNavigation.swift:9-19` (wraps at `:14-18`, returns only an id); `Sources/LogBop/FileLogView.swift:126`, `:132-133` (silent returns), `:160-163` (copy task discarded), `:304` (only "N of M entries"), `:374-399` (only failures alert); `Sources/LogBop/LogCopyCoordinator.swift:16-37` (no outcome reported).
-- **Problem:** With 17 matches and the last one selected, ⌘G silently jumps to the first visible match, which reads like a scrolling glitch. No position ("3 of 17") is shown. ⌘G with an invalid regex or no result does not beep; the No matching entries overlay covers only the empty case. Copy Visible Entries formats up to 40,000 entries (32 MiB) in the background and never confirms, and a successful save is silent.
+- **Where:** `Sources/LogBop/LogCopyCoordinator.swift:16-37` (no outcome reported); `Sources/LogBop/FileLogView.swift` (`copyEntries` and `save` discard the task).
+- **Problem:** Copy Visible Entries formats up to 40,000 entries (32 MiB) in the background and never confirms, and a successful save is silent.
 - **Impact:** These are "did that work?" moments, and VoiceOver users get no feedback at all.
-- **Proposal:**
-  1. Core: `public struct LogMatchStep: Equatable, Sendable` with `id`, `wrapped`, 1-based `position` and `total` (own file), and `LogMatchNavigation.step(in:from:forward:) -> LogMatchStep?`; `adjacentID` becomes `step(...)?.id`. `wrapped` is true moving forward from the last match or from a selection newer than every match, mirrored backward; a nil selection never wraps.
-  2. App: `BopToast` (own file): a small ink capsule with an accent stroke and an SF Symbol, one at a time, gone after about 1.2 s, opacity-only under Reduce Motion, no buttons (an auto-dismissing control is hard to reach), plus `AccessibilityNotification.Announcement(text).post()`.
-  3. `requestMatch`: toast and announce "Wrapped to first match" or "Wrapped to last match"; `NSSound.beep()` for no match or an invalid query. While the query has text, show "3 of 17" after `Aa` when the selection is a match, else "17 matches" (after a query change the selection can sit outside the rows).
-  4. `copy(format:)` returns `Task<CopyOutcome, Never>` with `.copied(characters:)`, `.superseded` (a newer or native copy won) and `.nothing`. Copy Visible and Copy Surrounding toast "Copied 312 entries"; a successful save toasts "Saved app-filtered.log"; a single-entry ⌘C stays quiet.
-  Ship 1 to 3 first, then 4.
-- **Verification:** `LogMatchNavigationTests` with ids [2, 5, 9, 14]: from 14 forward gives 2, wrapped, 1 of 4; from 5 forward gives 9, not wrapped, 3 of 4; from 99 forward wraps; from 2 backward gives 14, wrapped; an empty list gives nil; the existing `adjacentID` tests pass unchanged. `LogCopyCoordinatorTests`: in the newest-window test the older copy reports `.superseded` and the newer `.copied(characters: 24)`; the native-copy test reports `.superseded` (the bare `await task.value` lines become assertions). Manual: ⌘G past the last match shows one toast and VoiceOver speaks it.
-- **Risks:** Keep the toast clear of the inspector splitter, the Jump to Latest button and the live-tail strip; announce only wraps so rapid ⌘G does not queue speech.
+- **Proposal:** `copy(format:)` returns `Task<CopyOutcome, Never>` with `.copied(characters:)`, `.superseded` (a newer or native copy won) and `.nothing`. Copy Visible and Copy Surrounding toast "Copied 312 entries"; a successful save toasts "Saved app-filtered.log"; a single-entry ⌘C stays quiet. Parts 1-3 (match step, position, wrap toast, beep) shipped in #114.
+- **Verification:** `LogCopyCoordinatorTests`: the newest-window test reports `.superseded` for the older copy and `.copied(characters: 24)` for the newer; the native-copy test reports `.superseded` (the bare `await task.value` lines become assertions).
+- **Risks:** Keep the toast clear of the inspector splitter, the Jump to Latest button and the live-tail strip.
 - **Related work:** VIS-07 shares the match count/position UI; UX-15 covers accessible announcements.
 
 ### UX-12 Open rotated logs and folders from Finder, the Dock and `open -a`
@@ -1767,6 +1780,46 @@ per-window leak was found.
 - **Verification:** Unit-test the selection-to-columns mapping; hosted layout with mixed plain/AEM rows, narrow widths and all four columns on; persistence round-trip.
 - **Risks:** More combinations multiply layout tests; keep the default identical to today’s derived behaviour.
 
+### FUN-26 Quick Look for an entry
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` keyboard handling; a `QLPreviewPanel` host in `Sources/LogBop`.
+- **Problem:** Reading a long trace or JSON message means selecting the row and opening the inspector.
+- **Impact:** A native, delightful way to read one entry without leaving the list.
+- **Proposal:** Space (or Cmd-Y) opens `QLPreviewPanel` with the selected entry’s full text in a monospaced font; Escape closes it. Share one panel per window.
+- **Verification:** Manual: Space opens and closes the panel; the list selection and follow are unaffected.
+- **Risks:** `QLPreviewPanel` takes first responder; return focus to the table on close.
+
+### FUN-27 Time-gap chips
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` row overlays; `LogEntry.date(in:)`.
+- **Problem:** A quiet period in a busy log is often the incident, but nothing marks it.
+- **Impact:** Readers scroll past a three-minute gap that explains everything.
+- **Proposal:** When adjacent structured entries are more than a threshold apart (default 60 s, reduced-motion aware), draw a hairline “+3 min” marker between them without moving rows.
+- **Verification:** A fixture with a gap; the marker appears only above the threshold and disappears when the older entry is evicted.
+- **Risks:** Date parsing defaults to Zurich; use the source timestamp and a pure difference helper.
+
+### FUN-28 Drag a row out
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogEntryList` row drag.
+- **Problem:** Sharing one entry means Copy Entry and then switching apps.
+- **Impact:** A standard macOS expectation for a text-heavy app.
+- **Proposal:** Drag a row to the Desktop or another app to export its full text, using `NSItemProvider` with the entry’s `fullText`.
+- **Verification:** Manual: drag to the Desktop creates a file; drag to a text editor inserts the entry.
+- **Risks:** Dragging must not conflict with the follow bridge’s scroll or the double-click toggle.
+
+### FUN-29 “Bop mark” bookmarks
+
+- **Severity:** low · **Effort:** S
+- **Where:** `LogViewState`, `LogEntryList`, the View menu.
+- **Problem:** FEAT-14’s full bookmark system is large; a lighter marker at the tail is often enough.
+- **Impact:** A quick “I was here” for a live tail.
+- **Proposal:** Cmd-B drops a reversible bookmark at the current tail; Cmd-Shift-B cycles marks. Lighter than full bookkeeping.
+- **Verification:** `LogViewStateTests` for the mark request; manual cycling with follow paused.
+- **Risks:** Keep marks in memory only until FEAT-14 lands.
+
 ### CR-FUN-01 Open the log’s folder in Terminal
 
 - **Severity:** low · **Effort:** S
@@ -2092,3 +2145,10 @@ Claims refuted, overstated or already resolved are kept with their reasons to av
 - **CRLF is normalized for committed lines.** `fragmentText` drops a trailing CR; internal CRs are intentionally preserved (pinned by `testClippingPreservesValidUTF8PrefixAndInternalCarriageReturn`).
 - **Core fuzzing found no new correctness bugs.** 20,000 random literal searches matched Foundation exactly; 40 projection updates with growth, front eviction, query changes, levels and logger filters matched a brute-force reference. The only mismatch was the known zero-valued level-count key (BUG-23).
 - **`LogText.lines` is uncached.** Confirmed, and already covered by PERF-07 item 2; recorded here so the review is not mistaken for a new finding.
+
+### Verified non-issues (2026-11-30 GPT review)
+
+- **Plain rows in a mixed list reportedly lose the metadata columns.** Not reproduced: a component render of `LogRow(entry:columns:.metadata:)` for a plain entry reserves the full time, level and logger columns, and `LogRowColumns(entries)` returns `.metadata` when any entry is structured. The accessibility tree of a mixed capture reported the plain message at the leading inset, but a hosted list test could not reproduce it; treat it as an accessibility frame artifact until a screenshot pass settles it.
+- **`LogLevel(token:)` and literal search are locale-sensitive.** Disproved: `uppercased()` is locale independent, and `range(of:options:.caseInsensitive)` folds Unicode, not the Turkish locale. BUG-11 does not recur in those paths.
+- **Core property tests found no invariant violations.** Random chunkings of AEM, prefixed, continuation, blank and exception lines kept `LogAccumulator` IDs contiguous, `LogBuffer.counts` equal to the retained tally, and `LogProjection` equal to a brute-force reference.
+- **`LogText.attributed` cache key omits the highlight budget.** Confirmed: a result cut off at the 2 ms deadline is cached and reused by a later generous call. Cosmetic; BUG-17 already notes that cut-off results are cached.
