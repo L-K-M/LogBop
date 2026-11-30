@@ -72,6 +72,7 @@ public struct LogRow: View {
     var onMessageExpansionChange: (Bool) -> Void
     var loggerWidth: CGFloat
     var showMetadata: Bool
+    var dateSeparator: String?
     var metrics: Metrics
 
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
@@ -81,7 +82,7 @@ public struct LogRow: View {
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
          loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void,
-         onMessageExpansionChange: @escaping (Bool) -> Void = { _ in }) {
+         onMessageExpansionChange: @escaping (Bool) -> Void = { _ in }, dateSeparator: String? = nil) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
@@ -89,12 +90,22 @@ public struct LogRow: View {
         self.loggerWidth = loggerWidth
         self.showMetadata = showMetadata
         self.metrics = metrics
+        self.dateSeparator = dateSeparator
         self.toggle = toggle
         self.onMessageExpansionChange = onMessageExpansionChange
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if let dateSeparator {
+                Text(dateSeparator)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary.opacity(0.4), in: Capsule())
+                    .accessibilityAddTraits(.isHeader)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if showMetadata {
                     timeColumn

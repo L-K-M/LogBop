@@ -81,6 +81,17 @@ public struct LogEntryList<TailMarker: View>: View {
         Button("Search for This Message") { onSearch(ANSIText.visibleText(in: entry.message)) }
     }
 
+    private func dateSeparator(for entry: LogEntry) -> String? {
+        guard let day = entry.dayLabel else { return nil }
+        let index = LogProjection.lowerBound(entries, id: entry.id)
+        // Compute only for realized dated rows. A plain row between dated
+        // entries belongs to the preceding day and needs no separator.
+        for previous in entries[..<index].reversed() {
+            if let previousDay = previous.dayLabel { return day == previousDay ? nil : day }
+        }
+        return day
+    }
+
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let metrics = LogRow.Metrics(textScale: textScale)
@@ -93,7 +104,7 @@ public struct LogEntryList<TailMarker: View>: View {
                            toggle: { toggleExpanded(entry.id) },
                            onMessageExpansionChange: { isExpanded in
                                if entry.id == tail?.id { expandedTailMessageID = isExpanded ? entry.id : nil }
-                           }, menu: { contextMenu(for: entry) })
+                           }, dateSeparator: { dateSeparator(for: entry) }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
@@ -151,12 +162,13 @@ private struct LogListRow<Menu: View>: View {
     let metrics: LogRow.Metrics
     let toggle: () -> Void
     let onMessageExpansionChange: (Bool) -> Void
+    let dateSeparator: () -> String?
     let menu: () -> Menu
 
     var body: some View {
         LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth,
                showMetadata: showMetadata, metrics: metrics, toggle: toggle,
-               onMessageExpansionChange: onMessageExpansionChange)
+               onMessageExpansionChange: onMessageExpansionChange, dateSeparator: dateSeparator())
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 if entry.hasStackTrace { toggle() }
             })
