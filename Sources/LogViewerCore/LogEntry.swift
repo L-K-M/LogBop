@@ -434,6 +434,14 @@ public struct LogAccumulator: Sendable {
         pattern: #"^(?:(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\s+)?\[?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|SEVERE|ERR|WRN|DBG|INF|NOTICE|CRIT(?:ICAL)?|ALERT|EMERG|FINE(?:ST|R)?|CONFIG|VERBOSE)\b"#,
         options: [.caseInsensitive])
 
+    /// Level aliases that are also ordinary English words. A bare one at the
+    /// start of a line needs capitals or a delimiter; timestamped, bracketed
+    /// and canonical-token forms keep their existing behaviour.
+    private static let weakAliasTokens: Set<String> = [
+        "CRIT", "CRITICAL", "ALERT", "EMERG", "SEVERE", "NOTICE",
+        "FINE", "FINER", "FINEST", "CONFIG", "VERBOSE",
+    ]
+
     /// A dotted Java-style class name at the start of a line.
     private static let exceptionPrefix = try? NSRegularExpression(
         pattern: #"^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)"#)
@@ -441,7 +449,16 @@ public struct LogAccumulator: Sendable {
     private static func prefixedLevel(_ line: String) -> LogLevel {
         guard let match = levelPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
-        return LogLevel(token: line[range])
+        let token = String(line[range])
+        // The optional date/time prefix and the optional "[" put the token at
+        // a non-zero offset, which is exactly the structured form prose lacks.
+        if range.lowerBound == line.startIndex, Self.weakAliasTokens.contains(token.uppercased()) {
+            let next = line[range.upperBound...].first
+            guard token == token.uppercased() || next == ":" || next == "]" || next == "|" else {
+                return .unknown
+            }
+        }
+        return LogLevel(token: token[...])
     }
 
     private static func isContinuation(_ line: String, afterExplicitHeader: Bool) -> Bool {

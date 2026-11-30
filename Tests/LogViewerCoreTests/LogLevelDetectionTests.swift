@@ -27,6 +27,28 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["[info] bracketed", "WARN - dashed", "ERROR| piped", "trace followed by space"]), [.info, .warn, .error, .trace])
     }
 
+    func testBareProseAliasesDoNotBecomeLevels() {
+        XCTAssertEqual(levels([
+            "Critical section entered in 3 ms",
+            "Alert sent to on-call rotation",
+            "Severe weather API returned 200",
+        ]), [.unknown, .unknown, .unknown])
+        XCTAssertEqual(levels([
+            "Config reloaded from /etc/app.yaml",
+            "Fine-grained locking enabled",
+        ]), [.unknown, .unknown])
+    }
+
+    func testBareAliasNeedsCapitalsOrADelimiter() {
+        XCTAssertEqual(levels([
+            "CRITICAL disk full",
+            "Critical: disk full",
+            "[alert] x",
+            "2026-11-30 10:00:00 Critical x",
+            "Warning: mixed",
+        ]), [.error, .error, .error, .error, .warn])
+    }
+
     func testTimePrefixesAreRecognized() {
         XCTAssertEqual(levels(["2026-10-09 14:23:46,123 INFO dated", "14:23:46,123 WARN time only"]), [.info, .warn])
     }
