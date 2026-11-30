@@ -23,6 +23,7 @@ public final class LogFileTail {
     private let historyBytes: Int
     private let chunkSize = 64 * 1024
     private let fragmentLimit = 64 * 1024
+    private static let utf8BOM: [UInt8] = [0xEF, 0xBB, 0xBF]
     private let readChunk: (FileHandle, Int) throws -> Data?
     private var state = State()
 
@@ -33,6 +34,7 @@ public final class LogFileTail {
         var anchor = Data()
         var fragment = Data()
         var skipLeadingFragment = false
+        var checkingForBOM = false
     }
 
     private struct Identity: Equatable {
@@ -126,7 +128,7 @@ public final class LogFileTail {
             update.previousFragment = fragmentText
         }
         state = State(file: handle, identity: Identity(info), offset: start.offset,
-                      skipLeadingFragment: start.partial)
+                      skipLeadingFragment: start.partial, checkingForBOM: start.offset == 0)
         update.omittedOlderLines = start.offset > 0
     }
 
@@ -165,7 +167,7 @@ public final class LogFileTail {
         // Bound each publication so a writer cannot create an unbounded batch.
         for _ in 0..<8 {
             guard let data = try readChunk(file, chunkSize), !data.isEmpty else {
-                update.fragment = fragmentText
+                update.fragment = state.checkingForBOM ? nil : fragmentText
                 return
             }
             state.offset += UInt64(data.count)
@@ -175,7 +177,7 @@ public final class LogFileTail {
                 if state.skipLeadingFragment {
                     state.skipLeadingFragment = false
                 } else {
-                    appendFragment(data[start..<index])
+                    appendFragment(data[start..<index], endsLine: true)
                     update.lines.append(fragmentText ?? "")
                 }
                 state.fragment.removeAll(keepingCapacity: true)
@@ -184,14 +186,22 @@ public final class LogFileTail {
             if !state.skipLeadingFragment { appendFragment(data[start...]) }
         }
         update.atEnd = false
-        update.fragment = fragmentText
+        update.fragment = state.checkingForBOM ? nil : fragmentText
     }
 
-    private func appendFragment(_ data: Data) {
+    private func appendFragment(_ data: Data, endsLine: Bool = false) {
         // Three lookahead bytes are enough to validate a scalar that crosses
         // the clipping boundary without retaining the rest of the line.
         let remaining = fragmentLimit + 3 - state.fragment.count
         state.fragment.append(contentsOf: data.prefix(remaining))
+
+        guard state.checkingForBOM else { return }
+        if state.fragment.starts(with: Self.utf8BOM) {
+            state.fragment = Data(state.fragment.dropFirst(Self.utf8BOM.count))
+            state.checkingForBOM = false
+        } else if endsLine || !Self.utf8BOM.starts(with: state.fragment) {
+            state.checkingForBOM = false
+        }
     }
 
     private var fragmentText: String? {
