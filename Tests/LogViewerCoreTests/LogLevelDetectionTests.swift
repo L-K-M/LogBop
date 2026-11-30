@@ -125,6 +125,16 @@ final class LogLevelDetectionTests: XCTestCase {
         ]), [.error, .error, .error, .debug, .info, .trace])
     }
 
+    func testBareAliasNeedsCapitalsOrADelimiter() {
+        XCTAssertEqual(levels([
+            "CRITICAL disk full",
+            "Critical: disk full",
+            "[alert] x",
+            "2026-11-30 10:00:00 Critical x",
+            "Warning: mixed",
+        ]), [.error, .error, .error, .error, .warn])
+    }
+
     func testThrowableGuessRequiresAnUppercaseClassInitial() {
         XCTAssertEqual(levels(["onError called", "handleException later"]), [.unknown, .unknown])
         XCTAssertEqual(levels([
