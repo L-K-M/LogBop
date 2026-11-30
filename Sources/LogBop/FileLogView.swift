@@ -40,23 +40,28 @@ struct FileLogView: View {
     }
 
     private var entriesView: some View {
-        LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
-                     follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
-                     expanded: $expanded, onCopy: { copy($0.fullText) },
-                     onFilterLogger: {
-                         guard !$0.isEmpty else { return }
-                         query.logger = $0
-                         query.loggerIsExact = true
-                     }, onSearch: {
-                         query.text = $0
-                         query.isRegex = false
-                     }) {
-            EmptyView()
-        }
-        .scrollContentBackground(.hidden)
-        .background(MemphisPalette.logSurface(colorScheme))
-        .overlay {
-            if filter.entries.isEmpty { emptyState }
+        VStack(spacing: 0) {
+            LogEntryList(entries: filter.entries, captureID: session.captureID, highlight: filter.highlight,
+                         follow: follow, wrap: wrap, selectedEntry: selectedEntry, selection: $selection,
+                         expanded: $expanded, onCopy: { copy($0.fullText) },
+                         onFilterLogger: {
+                             guard !$0.isEmpty else { return }
+                             query.logger = $0
+                             query.loggerIsExact = true
+                         }, onSearch: {
+                             query.text = $0
+                             query.isRegex = false
+                         }) {
+                EmptyView()
+            }
+            .scrollContentBackground(.hidden)
+            .background(MemphisPalette.logSurface(colorScheme))
+            .overlay {
+                if filter.entries.isEmpty { emptyState }
+            }
+            if let preview = session.preview {
+                LiveTailStrip(text: preview)
+            }
         }
     }
 
@@ -182,6 +187,18 @@ struct FileLogView: View {
                 .foregroundStyle(.secondary)
             if session.trimmed {
                 Text("Older entries omitted").foregroundStyle(.secondary)
+            }
+            if let size = session.fileSize {
+                Text(ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file))
+                    .foregroundStyle(.secondary)
+                    .help("File size")
+            }
+            if session.entriesPerSecond > 0.5 {
+                BopMeter(rate: session.entriesPerSecond)
+                Text("\(session.entriesPerSecond, specifier: "%.0f") entries/s")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .help("New entries per second")
             }
             Spacer()
             Text(session.url.path)

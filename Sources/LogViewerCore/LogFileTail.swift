@@ -16,6 +16,8 @@ public final class LogFileTail {
         public var atEnd: Bool
         public var waitingForFile: Bool
         public var omittedOlderLines: Bool
+        /// Size of the followed path, or nil while it is missing.
+        public var fileSize: UInt64? = nil
     }
 
     private let path: String
@@ -85,6 +87,7 @@ public final class LogFileTail {
             return update
         }
         guard pathInfo.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { throw failure(EINVAL) }
+        update.fileSize = UInt64(pathInfo.st_size)
 
         if let file = state.file, let identity = state.identity {
             if Identity(pathInfo) != identity {
@@ -102,6 +105,7 @@ public final class LogFileTail {
             try connect(&update)
         } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
             // The path can disappear between stat and open.
+            update.fileSize = nil
             update.waitingForFile = true
             return update
         }
