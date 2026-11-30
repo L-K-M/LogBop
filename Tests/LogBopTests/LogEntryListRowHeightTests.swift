@@ -12,7 +12,7 @@ final class LogEntryListRowHeightTests: XCTestCase {
         let entries = [entry(0, "Bundle com.example.core started"), entry(1, "Request processed in 18ms")]
         let (heights, _) = try await rowGeometry(of: entries)
         let row = LogRow(entry: entries[1], highlight: nil, wrap: true, expanded: false, loggerWidth: 160,
-                         showMetadata: true, metrics: LogRow.Metrics(), toggle: {})
+                         columns: .metadata, metrics: LogRow.Metrics(), toggle: {})
         let content = NSHostingView(rootView: row.frame(width: 600)).fittingSize.height
         // The list adds a 1 pt inset above and below each row.
         XCTAssertEqual(heights[1], content + 2, accuracy: 1, "A one-line row must not be padded to a fixed floor")
