@@ -54,6 +54,27 @@ final class LogLocationTests: XCTestCase {
         }
     }
 
+    func testCrashReportsServiceLogsAndDeveloperFoldersAppearByAvailability() throws {
+        try withRoots { home, system in
+            let reports = try directory("Library/Logs/DiagnosticReports", in: home)
+            let systemReports = try directory("Library/Logs/DiagnosticReports", in: system)
+            _ = try directory("Library/Logs/CoreSimulator", in: home)
+            let redis = try file("Library/Logs/Homebrew/redis.log", in: home)
+            _ = try directory(".colima/_lima", in: home)
+
+            let locations = LogLocation.available(home: home, systemRoot: system)
+            XCTAssertEqual(locations.first { $0.title == "Crash Reports" }?.destination, .folder(reports))
+            XCTAssertEqual(locations.first { $0.title == "Crash Reports" }?.group, .system)
+            XCTAssertEqual(locations.first { $0.title == "System Crash Reports" }?.destination, .folder(systemReports))
+            XCTAssertEqual(locations.first { $0.title == "Simulator Logs" }?.detail, "~/Library/Logs/CoreSimulator")
+            XCTAssertEqual(locations.first { $0.title == "Redis" }?.destination, .file(redis))
+            XCTAssertEqual(locations.first { $0.title == "Redis" }?.group, .apps)
+            XCTAssertNil(locations.first { $0.title == "PostgreSQL" })
+            XCTAssertEqual(locations.first { $0.title == "Colima" }?.destination, .folder(home.appendingPathComponent(".colima/_lima", isDirectory: true)))
+            XCTAssertNil(locations.first { $0.title == "JetBrains IDEs" })
+        }
+    }
+
     func testMissingLocationsLeaveConsoleAvailable() throws {
         try withRoots { home, system in
             XCTAssertEqual(LogLocation.available(home: home, systemRoot: system), [.console])

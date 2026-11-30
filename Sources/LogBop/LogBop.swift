@@ -13,10 +13,12 @@ struct LogBop {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate, NSDraggingDestination {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
-    private var cascadePoint = NSPoint.zero
+    private var cascadePoint: NSPoint?
+    private let recentFiles = RecentLogFiles()
+    private weak var recentMenu: NSMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -25,7 +27,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where url.isFileURL { showLog(url) }
+        openLogs(urls, from: .explicitFile)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -45,7 +47,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func windowWillClose(_ notification: Notification) {
         if let window = notification.object as? LogWindow {
             logWindows.removeValue(forKey: window.session.url)
-            if logWindows.isEmpty { cascadePoint = .zero }
+            if logWindows.isEmpty { cascadePoint = nil }
         } else if notification.object as? NSWindow === welcome {
             welcome = nil
         }
@@ -63,8 +65,48 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         panel.canChooseDirectories = false
         panel.begin { [weak self] response in
             guard response == .OK else { return }
-            for url in panel.urls { self?.showLog(url) }
+            self?.openLogs(panel.urls, from: .explicitFile)
         }
+    }
+
+    @discardableResult
+    private func openLogs(_ urls: [URL], from source: LogOpenRequest.Source) -> Bool {
+        var openedFile = false
+        var folderToBrowse: URL?
+        for url in urls where url.isFileURL {
+            let path = url.standardizedFileURL
+            if source != .folderShortcut, logWindows[path] != nil {
+                showLog(path)
+                openedFile = true
+                continue
+            }
+            switch LogOpenRequest.resolve(path, from: source) {
+            case .follow(let file):
+                showLog(file)
+                openedFile = true
+            case .browse(let folder):
+                // A multi-item drop can include several folders. One file
+                // picker starts in the first one.
+                if folderToBrowse == nil { folderToBrowse = folder }
+            case nil:
+                if source == .recent { showUnavailableRecentFile(path) }
+            }
+        }
+        if let folderToBrowse { chooseLogFiles(in: folderToBrowse) }
+        return openedFile || folderToBrowse != nil
+    }
+
+    func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        sender.draggingPasteboard.canReadObject(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
+        ) ? .copy : []
+    }
+
+    func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+        return openLogs(urls, from: .drop)
     }
 
     @objc private func find(_ sender: Any?) {
@@ -76,7 +118,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func showLog(_ url: URL) {
-        let url = url.standardizedFileURL
+        recentFiles.record(url)
         if let window = logWindows[url] {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
@@ -84,7 +126,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         let window = LogWindow(url: url)
         window.delegate = self
-        cascadePoint = window.cascadeTopLeft(from: cascadePoint)
+        cascadePoint = window.restoreOrPlace(cascadingFrom: cascadePoint)
         logWindows[url] = window
         window.makeKeyAndOrderFront(nil)
         welcome?.close()
@@ -97,14 +139,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return
         }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: MemphisWelcome.size),
-                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "LogBop"
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView: MemphisWelcome(
             openFiles: { [weak self] in self?.chooseLogFiles() },
-            openLocation: { [weak self] destination in self?.openLocation(destination) }
+            openLocation: { [weak self] destination in self?.openLocation(destination) },
+            openDroppedFiles: { [weak self] urls in self?.openLogs(urls, from: .drop) }
         ))
+        window.contentMinSize = MemphisWelcome.minimumSize
         window.center()
         window.makeKeyAndOrderFront(nil)
         welcome = window
@@ -113,9 +157,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func openLocation(_ destination: LogLocation.Destination) {
         switch destination {
         case .file(let url):
-            showLog(url)
+            openLogs([url], from: .explicitFile)
         case .folder(let url):
-            chooseLogFiles(in: url)
+            openLogs([url], from: .folderShortcut)
         case .console:
             let workspace = NSWorkspace.shared
             if let url = workspace.urlForApplication(withBundleIdentifier: "com.apple.Console"), workspace.open(url) { return }
@@ -126,16 +170,66 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === recentMenu else { return }
+        menu.removeAllItems()
+        let saved = recentFiles.urls
+        let available = saved.filter { url in
+            logWindows[url] != nil || LogOpenRequest.resolve(url, from: .recent) != nil
+        }
+        if available.isEmpty {
+            let title = saved.isEmpty ? "No Recent Files" : "No Recent Files Available"
+            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
+        }
+        for url in available {
+            let item = menu.addItem(withTitle: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+            item.representedObject = url
+            item.toolTip = url.path
+            item.target = self
+        }
+        if !saved.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Clear Menu", action: #selector(clearRecentFiles(_:)), keyEquivalent: "").target = self
+        }
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        openLogs([url], from: .recent)
+    }
+
+    @objc private func clearRecentFiles(_ sender: Any?) {
+        recentFiles.clear()
+    }
+
+    private func showUnavailableRecentFile(_ url: URL) {
+        recentFiles.remove(url)
+        let alert = NSAlert()
+        alert.messageText = "The recent log file is unavailable"
+        alert.informativeText = url.path
+        if let window = NSApp.keyWindow { alert.beginSheetModal(for: window, completionHandler: nil) }
+        else { alert.runModal() }
+    }
+
     private func installMenus() {
         let bar = NSMenu()
         NSApp.mainMenu = bar
         let app = submenu("LogBop", in: bar)
         app.addItem(withTitle: "About LogBop", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
+        app.addItem(withTitle: "Hide LogBop", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
         app.addItem(withTitle: "Quit LogBop", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
+        let recent = submenu("Open Recent", in: file)
+        recent.delegate = self
+        recentMenu = recent
+        menuNeedsUpdate(recent)
         let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
         locations.keyEquivalentModifierMask = [.command, .shift]
         locations.target = self
@@ -152,11 +246,21 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let window = submenu("Window", in: bar)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = window
+
+        let help = submenu("Help", in: bar)
+        help.addItem(withTitle: "LogBop Help", action: #selector(showHelp(_:)), keyEquivalent: "?").target = self
+        NSApp.helpMenu = help
+    }
+
+    @objc private func showHelp(_ sender: Any?) {
+        guard let url = URL(string: "https://github.com/L-K-M/LogBop#logbop") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func submenu(_ name: String, in bar: NSMenu) -> NSMenu {
-        let item = NSMenuItem()
+        let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: name)
         item.submenu = menu
         bar.addItem(item)
@@ -176,7 +280,28 @@ private final class LogWindow: NSWindow {
         subtitle = url.deletingLastPathComponent().path
         representedURL = url
         isReleasedWhenClosed = false
+        registerForDraggedTypes([.fileURL])
         contentMinSize = NSSize(width: 655, height: 370)
         contentView = NSHostingView(rootView: FileLogView(session: session))
+    }
+
+    func restoreOrPlace(cascadingFrom point: NSPoint?) -> NSPoint {
+        let name = "LogBop.window." + session.url.path
+        let nextPoint: NSPoint
+        if setFrameUsingName(name) {
+            if let screen {
+                setFrame(constrainFrameRect(frame, to: screen), display: false)
+            } else {
+                center()
+            }
+            nextPoint = cascadeTopLeft(from: .zero)
+        } else if let point {
+            nextPoint = cascadeTopLeft(from: point)
+        } else {
+            center()
+            nextPoint = cascadeTopLeft(from: .zero)
+        }
+        setFrameAutosaveName(name)
+        return nextPoint
     }
 }
