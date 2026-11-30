@@ -119,6 +119,31 @@ final class LogFilterTests: XCTestCase {
     }
 
     @MainActor
+    func testDisplayedEntryFollowsTheDisplayedRowsWhileAQueryIsPending() async throws {
+        let (debounce, releaseDebounce) = AsyncStream<Void>.makeStream()
+        defer { releaseDebounce.finish() }
+        let filter = LogFilter(waitForQueryDebounce: {
+            for await _ in debounce { return }
+        })
+        defer { filter.stop() }
+        let capture = UUID()
+        let rows = [LogEntry(id: 0, message: "alpha"), LogEntry(id: 1, message: "beta")]
+        let pending = LogQuery(text: "beta")
+
+        filter.update(rows, revision: 1, captureID: capture, query: LogQuery())
+        filter.update(rows, revision: 1, captureID: capture, query: pending)
+        XCTAssertFalse(filter.isApplied(pending, captureID: capture))
+        XCTAssertEqual(filter.displayedEntry(id: 0)?.message, "alpha")
+        XCTAssertEqual(filter.displayedEntry(id: 1)?.message, "beta")
+        XCTAssertNil(filter.displayedEntry(id: 2))
+
+        releaseDebounce.yield()
+        try await waitForResult(filter, query: pending, capture: capture)
+        XCTAssertNil(filter.displayedEntry(id: 0))
+        XCTAssertEqual(filter.displayedEntry(id: 1)?.message, "beta")
+    }
+
+    @MainActor
     private func waitForResult(_ filter: LogFilter, query: LogQuery, capture: UUID, revision: Int? = nil) async throws {
         func isApplied() -> Bool {
             if let revision { return filter.isApplied(query, captureID: capture, revision: revision) }

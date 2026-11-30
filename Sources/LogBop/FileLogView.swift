@@ -25,9 +25,10 @@ struct FileLogView: View {
                 entriesView
                     .frame(minHeight: 115, maxHeight: .infinity)
                     .layoutPriority(1)
-                if let entry = selectedEntry {
+                if let entry = inspectedEntry {
                     LogEntryInspector(entry: entry, query: $query, onClose: { selection = nil }) {
-                        Button("Copy Entry") { copyEntry(entry) }
+                        // Copies the text the pane shows, so it needs no current-rows guard.
+                        Button("Copy Entry") { LogCopyCoordinator.shared.copy { entry.fullText } }
                     }
                     .frame(minHeight: 88, idealHeight: 170, maxHeight: .infinity)
                     .background(MemphisPalette.panel(colorScheme))
@@ -332,11 +333,20 @@ struct FileLogView: View {
         .background(MemphisPalette.panel(colorScheme))
     }
 
+    /// The selected row while the displayed rows apply the requested query.
+    /// The list, keyboard copy and row actions use it.
     private var selectedEntry: LogEntry? {
-        guard rowsAreCurrent, let selection else { return nil }
-        let entries = filter.entries
-        let index = LogProjection.lowerBound(entries, id: selection)
-        return index < entries.count && entries[index].id == selection ? entries[index] : nil
+        rowsAreCurrent ? inspectedEntry : nil
+    }
+
+    /// The selected row as displayed, which may lag a pending query. Showing
+    /// it keeps the inspector, its state and the split in place while a
+    /// filter edit is debounced and scanned. A capture change closes the pane
+    /// by clearing `selection`, and an applied result without the row hides
+    /// it through this lookup.
+    private var inspectedEntry: LogEntry? {
+        guard let selection else { return nil }
+        return filter.displayedEntry(id: selection)
     }
 
     private func refresh() {
