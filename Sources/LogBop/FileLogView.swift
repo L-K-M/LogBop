@@ -71,7 +71,7 @@ struct FileLogView: View {
                      follow: viewState.follow && rowsAreCurrent, wrap: viewState.wrap,
                      selectedEntry: selectedEntry, textScale: viewState.textScale, showsRowSeparators: false,
                      jumpRequest: viewState.jumpRequest, focusRequest: focusRequest,
-                     selection: $selection,
+                     selection: userSelection,
                      expanded: $expanded, onCopy: copyEntry, onKeyboardCopy: copyEntry,
                      onCopyContext: rowsAreCurrent ? copyContext : nil,
                      onCopyJSON: rowsAreCurrent ? copyEntryJSON : nil,
@@ -112,6 +112,20 @@ struct FileLogView: View {
                 .padding(12)
             }
         }
+    }
+
+    /// The entry list writes this binding for user changes (click, arrow keys,
+    /// Escape), so picking an older row pauses follow here rather than in
+    /// `onChange(of: selection)`: Find Next, `refresh()` and capture resets
+    /// assign `selection` directly and stay out of it, and the pause lands
+    /// in the same update that opens the inspector, before the shortened
+    /// list could pin the tail again.
+    private var userSelection: Binding<LogEntry.ID?> {
+        Binding(get: { selection }, set: { id in
+            viewState.userDidSelect(id, displayedTailID: filter.entries.last?.id,
+                                    sessionTailID: session.entries.last?.id)
+            selection = id
+        })
     }
 
     private var navigationReady: Bool {
@@ -200,7 +214,7 @@ struct FileLogView: View {
                     viewState.setFollow($0, tailID: session.entries.last?.id)
                 })) { Image(systemName: "arrow.down.to.line") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
-                    .help("Follow new entries. Scrolling up pauses follow.")
+                    .help("Follow new entries. Scrolling up or selecting an older row pauses follow.")
                     .accessibilityLabel("Follow new entries")
                 Toggle(isOn: $viewState.wrap) { Image(systemName: "text.word.spacing") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.pink))
