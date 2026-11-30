@@ -323,7 +323,7 @@ public struct LogEntryInspector<CopyAction: View>: View {
                 if !entry.logger.isEmpty {
                     Text(entry.logger)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.teal)
+                        .foregroundStyle(theme.style(for: .info, in: colorScheme).text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -352,12 +352,25 @@ public struct LogEntryInspector<CopyAction: View>: View {
             }
             .controlSize(.small)
             if let cause = entry.rootCause {
+                let error = theme.style(for: .error, in: colorScheme)
                 Label("Root cause: \(cause)", systemImage: "scope")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.primary)
                     .textSelection(.enabled)
                     .lineLimit(2)
                     .help(cause)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(error.accentFill.opacity(0.14))
+                            .overlay(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(error.text)
+                                    .frame(width: 3)
+                                    .padding(.vertical, 3)
+                            }
+                    }
             }
             if let notice = entry.detailRetentionNotice {
                 Text(notice).font(.caption).foregroundStyle(.secondary)
