@@ -92,7 +92,10 @@ struct LogListFollowBridge: NSViewRepresentable {
         private weak var table: NSTableView?
         private weak var observedWindow: NSWindow?
         private weak var observedScrollView: NSScrollView?
-        private var lastScrollProgress: CGFloat?
+        /// High-water mark of live-scroll progress (see `FollowScrollPolicy`).
+        /// Each of the bridge's own scrolls sets it to the actual position,
+        /// since the tail sits higher after content or layout shrinks.
+        private var scrollBaseline: CGFloat?
         private var onUserScrolledAway: (() -> Void)?
         private var configuration: Configuration?
         private var fallback: (() -> Void)?
@@ -151,7 +154,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             NotificationCenter.default.removeObserver(self)
             observedWindow = nil
             observedScrollView = nil
-            lastScrollProgress = nil
+            scrollBaseline = nil
             onUserScrolledAway = nil
             marker = nil
             table = nil
@@ -166,7 +169,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 center.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: observedScrollView)
             }
             observedScrollView = scrollView
-            lastScrollProgress = nil
+            scrollBaseline = nil
             if let scrollView {
                 center.addObserver(self, selector: #selector(userDidScroll(_:)),
                                    name: NSScrollView.didLiveScrollNotification, object: scrollView)
@@ -177,8 +180,8 @@ struct LogListFollowBridge: NSViewRepresentable {
             guard let marker, let table, let configuration, configuration.needsFollow,
                   Self.matches(table, marker: marker, count: configuration.count) else { return }
             let next = Self.scrollProgress(of: table)
-            let intent = FollowScrollPolicy(previousProgress: lastScrollProgress, progress: next)
-            lastScrollProgress = next
+            let intent = FollowScrollPolicy(baseline: scrollBaseline, progress: next)
+            scrollBaseline = intent.nextBaseline
             guard intent.didScrollUp, !LogListFollowBridge.isAtBottom(table, expectedCount: configuration.count),
                   let onUserScrolledAway else { return }
             cancelPending(reason: .configurationChanged)
@@ -186,9 +189,18 @@ struct LogListFollowBridge: NSViewRepresentable {
             onUserScrolledAway()
         }
 
+        /// How far the viewport has scrolled toward the end of the list,
+        /// clamped to where it comes to rest there. An elastic bounce carries
+        /// the viewport past the table, and that overshoot must not raise the
+        /// high-water baseline: once an older row pushes the tail out of view,
+        /// even scrolling down would then pause follow.
         private static func scrollProgress(of table: NSTableView) -> CGFloat {
             let visible = table.visibleRect
-            return table.isFlipped ? visible.minY : -visible.maxY
+            // visibleRect stops at the table's edge; the clip view keeps the
+            // viewport's full height while it bounces.
+            let viewport = table.enclosingScrollView?.contentView.bounds.height ?? visible.height
+            return table.isFlipped ? min(visible.minY, table.bounds.maxY - viewport)
+                                   : -max(visible.maxY, table.bounds.minY + viewport)
         }
 
         private func cancelPending(reason: LogFollowDiagnostics.Reason) {
@@ -248,7 +260,7 @@ struct LogListFollowBridge: NSViewRepresentable {
                 completed = true
                 configuration.diagnostics?.report(.nativeStarted(attempt))
                 candidate.scrollRowToVisible(configuration.count - 1)
-                lastScrollProgress = Self.scrollProgress(of: candidate)
+                scrollBaseline = Self.scrollProgress(of: candidate)
                 configuration.diagnostics?.report(.followed(attempt))
                 configuration.diagnostics?.report(.diagnostic(.nativeFollowGeometry, count: configuration.count,
                     geometry: { Self.cachedGeometry(of: candidate, expectedCount: configuration.count) }))
@@ -312,7 +324,7 @@ struct LogListFollowBridge: NSViewRepresentable {
             // estimate used by the first scroll. Correct only its last pixel
             // after layout, including when that row is taller than the viewport.
             LogListFollowBridge.alignLastRowBottom(table, expectedCount: configuration.count)
-            lastScrollProgress = Self.scrollProgress(of: table)
+            scrollBaseline = Self.scrollProgress(of: table)
             configuration.diagnostics?.report(.bottomCorrected(pass))
             configuration.diagnostics?.report(.diagnostic(.correctionGeometry, count: configuration.count, pass: pass,
                 geometry: { Self.cachedGeometry(of: table, expectedCount: configuration.count) }))
