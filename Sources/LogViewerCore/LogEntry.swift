@@ -466,6 +466,12 @@ public struct LogQuery: Equatable, Sendable {
 
     public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
 
+    /// Whether the entry passes the level and logger filters and its searched
+    /// text matches.
+    ///
+    /// A regex search here has no time limit and cannot be cancelled, so a
+    /// pattern that backtracks badly can block the caller for minutes.
+    /// `LogProjection` gives each line it searches a time budget instead.
     public func matches(_ entry: LogEntry, regex compiled: NSRegularExpression? = nil) -> Bool {
         if !levels.contains(entry.level) { return false }
         if !matchesLogger(entry.logger) { return false }

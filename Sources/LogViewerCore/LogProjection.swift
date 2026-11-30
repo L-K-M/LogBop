@@ -7,24 +7,44 @@ public struct LogProjection: Sendable {
     public private(set) var entries: [LogEntry] = []
     public private(set) var query: LogQuery?
     public private(set) var evaluatedCount = 0
+    /// Whether the regex ran past its time budget on one header or detail
+    /// line. The projection then holds no entries. It keeps that verdict
+    /// while the query stays the same and the entry is retained, rather than
+    /// spend the budget again on every update.
+    public var isRegexTooSlow: Bool { slowEntryID != nil }
+    private var slowEntryID: Int?
     private var lastSeenID: Int?
     private var compiledRegex: NSRegularExpression?
     private var literal: ASCIILogSearch?
+    private let regexBudget: Duration
 
-    public init() {}
+    /// A linear pattern searches even a line clipped at 64 KiB within a few
+    /// milliseconds. A search that runs past this budget is backtracking
+    /// heavily and may not finish for minutes.
+    private static let defaultRegexBudget: Duration = .milliseconds(250)
+
+    public init() { self.init(regexBudget: Self.defaultRegexBudget) }
+
+    /// - Parameter regexBudget: How long a regex may search one header or
+    ///   detail line before the query counts as too slow.
+    init(regexBudget: Duration) {
+        self.regexBudget = regexBudget
+    }
 
     public mutating func update(_ source: [LogEntry], query: LogQuery) {
         update(source, query: query, isCancelled: { false })
     }
 
-    /// Checks for cancellation between batches and leaves the projection
-    /// untouched if the scan is cancelled.
+    /// Checks for cancellation between batches and during each regex search,
+    /// and leaves the projection untouched if the scan is cancelled.
     @discardableResult
     public mutating func update(_ source: [LogEntry], query: LogQuery, isCancelled: () -> Bool) -> Bool {
         guard !isCancelled() else { return false }
         let queryChanged = self.query != query
+        if !queryChanged, let slowEntryID, Self.contains(source, id: slowEntryID) { return true }
+        // A too-slow projection holds no entries to extend, so it starts over.
         let incrementalTailID: Int? = lastSeenID.flatMap { tailID in
-            guard !queryChanged, let newTailID = source.last?.id, newTailID >= tailID else { return nil }
+            guard !queryChanged, slowEntryID == nil, let newTailID = source.last?.id, newTailID >= tailID else { return nil }
             return tailID
         }
         let regex: NSRegularExpression?
@@ -39,49 +59,81 @@ public struct LogProjection: Sendable {
 
         let start = incrementalTailID.map { Self.lowerBound(source, id: $0) } ?? 0
         let candidates = source[start...]
-        guard let matched = Self.matching(candidates, query: query, regex: regex, literal: literal, isCancelled: isCancelled),
-              !isCancelled() else { return false }
+        let scan = Self.matching(candidates, query: query, regex: regex, literal: literal,
+                                 regexBudget: regexBudget, isCancelled: isCancelled)
+        guard !isCancelled() else { return false }
 
-        if let incrementalTailID, let firstID = source.first?.id {
-            let expired = Self.lowerBound(entries, id: firstID)
-            if expired > 0 { entries.removeFirst(expired) }
-            // The last entry may now include a stack trace that changes whether
-            // it matches, so replace it along with all newer entries.
-            let replace = Self.lowerBound(entries, id: incrementalTailID)
-            if replace < entries.count { entries.removeLast(entries.count - replace) }
-            entries.append(contentsOf: matched)
-        } else {
-            entries = matched
+        switch scan {
+        case .cancelled:
+            return false
+        case .tooSlow(let entryID):
+            entries = []
+            slowEntryID = entryID
+        case .matched(let matched):
+            slowEntryID = nil
+            if let incrementalTailID, let firstID = source.first?.id {
+                let expired = Self.lowerBound(entries, id: firstID)
+                if expired > 0 { entries.removeFirst(expired) }
+                // The last entry may now include a stack trace that changes whether
+                // it matches, so replace it along with all newer entries.
+                let replace = Self.lowerBound(entries, id: incrementalTailID)
+                if replace < entries.count { entries.removeLast(entries.count - replace) }
+                entries.append(contentsOf: matched)
+            } else {
+                entries = matched
+            }
         }
         self.query = query
         compiledRegex = regex
         self.literal = literal
         lastSeenID = source.last?.id
-        evaluatedCount = query.isRegex && !query.text.isEmpty && regex == nil ? 0 : candidates.count
+        let invalidRegex = query.isRegex && !query.text.isEmpty && regex == nil
+        evaluatedCount = invalidRegex || isRegexTooSlow ? 0 : candidates.count
         return true
     }
 
+    private enum Scan {
+        case matched([LogEntry])
+        case cancelled
+        case tooSlow(entryID: Int)
+    }
+
     private static func matching(_ source: ArraySlice<LogEntry>, query: LogQuery, regex: NSRegularExpression?,
-                                 literal: ASCIILogSearch?, isCancelled: () -> Bool) -> [LogEntry]? {
+                                 literal: ASCIILogSearch?, regexBudget: Duration, isCancelled: () -> Bool) -> Scan {
         // A failed compilation is one invalid query, not a reason to compile
         // the same invalid expression again for every retained entry.
-        if query.isRegex && !query.text.isEmpty && regex == nil { return [] }
-        if query.isEmpty { return Array(source) }
+        if query.isRegex && !query.text.isEmpty && regex == nil { return .matched([]) }
+        if query.isEmpty { return .matched(Array(source)) }
 
+        let evaluator = regex.map { LogRegexEvaluator(regex: $0, fieldBudget: regexBudget) }
         var matched: [LogEntry] = []
         for (index, entry) in source.enumerated() {
-            if index.isMultiple(of: 256), isCancelled() { return nil }
+            if index.isMultiple(of: 256), isCancelled() { return .cancelled }
             if let literal {
                 guard query.levels.contains(entry.level),
                       query.matchesLogger(entry.logger) else { continue }
                 if query.matchesSearchText(in: entry, where: literal.contains) {
                     matched.append(entry)
                 }
+            } else if let evaluator {
+                guard query.levels.contains(entry.level),
+                      query.matchesLogger(entry.logger) else { continue }
+                switch evaluator.outcome(for: entry, query: query, isCancelled: isCancelled) {
+                case .matched: matched.append(entry)
+                case .notMatched: break
+                case .cancelled: return .cancelled
+                case .timedOut: return .tooSlow(entryID: entry.id)
+                }
             } else if query.matches(entry, regex: regex) {
                 matched.append(entry)
             }
         }
-        return matched
+        return .matched(matched)
+    }
+
+    private static func contains(_ source: [LogEntry], id: Int) -> Bool {
+        let index = lowerBound(source, id: id)
+        return index < source.count && source[index].id == id
     }
 
     public static func lowerBound(_ source: [LogEntry], id: Int) -> Int {
