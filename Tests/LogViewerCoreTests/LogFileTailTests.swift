@@ -61,6 +61,22 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testPartialLineStaysVisibleAcrossChunkBoundaries() throws {
+        try withFile { url in
+            let line = String(repeating: "x", count: 254) + "\n"
+            try write(String(repeating: line, count: 2_700) + "still typing", to: url)
+            let tail = LogFileTail(url: url, historyLines: 100_000, historyBytes: 100_000_000)
+            let first = try tail.poll()
+            XCTAssertFalse(first.atEnd)
+            XCTAssertEqual(first.fragment, "xxxxxxxx")
+            try append(Data(" a longer tail\n".utf8), to: url)
+            let second = try tail.poll()
+            XCTAssertTrue(second.atEnd)
+            XCTAssertEqual(second.lines.last, "still typing a longer tail")
+            XCTAssertNil(second.fragment)
+        }
+    }
+
     func testRenameDrainsOldFileAndPreservesItsFragmentSeparately() throws {
         try withFile { url in
             try write("old\n", to: url)
