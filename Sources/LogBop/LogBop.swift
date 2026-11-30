@@ -21,11 +21,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private lazy var recentFilesMenu = RecentFilesMenu(
         recentFiles: recentFiles,
         isOpen: { [weak self] url in self?.logWindows[url] != nil },
-        open: { [weak self] url in self?.openLogs([url], from: .recent) }
+        open: { [weak self] url in self?.openLogs([url], from: .recent) },
+        // Cleared files leave the history, so their window frames go too.
+        didClear: { [weak self] in self?.forgetStaleWindowFrames() }
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
+        // Catches frames saved before pruning existed and frames re-saved by
+        // windows that stayed open through Clear Menu.
+        forgetStaleWindowFrames()
         if logWindows.isEmpty { showWelcome(nil) }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -178,6 +183,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func showLog(_ url: URL) {
         recentFiles.record(url)
+        // Recording can evict the oldest path. Prune once this window counts
+        // as open, so its own frame survives even if the path wasn't recorded.
+        defer { forgetStaleWindowFrames() }
         if let window = logWindows[url] {
             window.deminiaturize(nil)
             window.makeKeyAndOrderFront(nil)
@@ -229,8 +237,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
+    /// Removes saved frames of files that are neither recent nor open, so a
+    /// path that leaves the history also leaves defaults.
+    private func forgetStaleWindowFrames() {
+        for name in recentFiles.staleWindowFrameNames(keepingOpen: Set(logWindows.keys)) {
+            NSWindow.removeFrame(usingName: name)
+        }
+    }
+
     private func showUnavailableRecentFile(_ url: URL) {
         recentFiles.remove(url)
+        forgetStaleWindowFrames()
         let alert = NSAlert()
         alert.messageText = "The recent log file is unavailable"
         alert.informativeText = url.path
@@ -336,7 +353,7 @@ private final class LogWindow: NSWindow {
     }
 
     func restoreOrPlace(cascadingFrom point: NSPoint?) -> NSPoint {
-        let name = "LogBop.window." + session.url.path
+        let name = RecentLogFiles.windowFrameName(for: session.url)
         let nextPoint: NSPoint
         if setFrameUsingName(name) {
             if let screen {
