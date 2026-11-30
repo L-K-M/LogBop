@@ -7,8 +7,9 @@ struct FileLogView: View {
     let session: FileLogSession
     @Bindable var viewState: LogViewState
     /// The window hosting this view, which owns the save panel and export
-    /// alerts. `NSApp.keyWindow` can be a different window, or none.
-    let hostWindow: () -> NSWindow?
+    /// alerts. `NSApp.keyWindow` can be a different window, or none. Without
+    /// a host, as in previews and view tests, both run as standalone windows.
+    var hostWindow: () -> NSWindow? = { nil }
     @Environment(\.colorScheme) private var colorScheme
     @State private var filter = LogFilter()
     @State private var query = LogQuery()
