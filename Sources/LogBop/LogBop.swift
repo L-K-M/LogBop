@@ -13,12 +13,16 @@ struct LogBop {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate, NSDraggingDestination {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSDraggingDestination {
     private var logWindows: [URL: LogWindow] = [:]
     private var welcome: NSWindow?
     private var cascadePoint: NSPoint?
     private let recentFiles = RecentLogFiles()
-    private weak var recentMenu: NSMenu?
+    private lazy var recentFilesMenu = RecentFilesMenu(
+        recentFiles: recentFiles,
+        isOpen: { [weak self] url in self?.logWindows[url] != nil },
+        open: { [weak self] url in self?.openLogs([url], from: .recent) }
+    )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -31,9 +35,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
-        let menu = NSMenu(title: "Open Recent")
-        populateRecentMenu(menu)
-        return menu
+        recentFilesMenu.makeDockMenu()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -222,42 +224,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menu === recentMenu else { return }
-        populateRecentMenu(menu)
-    }
-
-    private func populateRecentMenu(_ menu: NSMenu) {
-        menu.removeAllItems()
-        let saved = recentFiles.urls
-        let available = saved.filter { url in
-            logWindows[url] != nil || LogOpenRequest.resolve(url, from: .recent) != nil
-        }
-        if available.isEmpty {
-            let title = saved.isEmpty ? "No Recent Files" : "No Recent Files Available"
-            menu.addItem(withTitle: title, action: nil, keyEquivalent: "").isEnabled = false
-        }
-        for url in available {
-            let item = menu.addItem(withTitle: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
-            item.representedObject = url
-            item.toolTip = url.path
-            item.target = self
-        }
-        if !saved.isEmpty {
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "Clear Menu", action: #selector(clearRecentFiles(_:)), keyEquivalent: "").target = self
-        }
-    }
-
-    @objc private func openRecent(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? URL else { return }
-        openLogs([url], from: .recent)
-    }
-
-    @objc private func clearRecentFiles(_ sender: Any?) {
-        recentFiles.clear()
-    }
-
     private func showUnavailableRecentFile(_ url: URL) {
         recentFiles.remove(url)
         let alert = NSAlert()
@@ -283,9 +249,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let file = submenu("File", in: bar)
         file.addItem(withTitle: "Open…", action: #selector(openFiles(_:)), keyEquivalent: "o").target = self
         let recent = submenu("Open Recent", in: file)
-        recent.delegate = self
-        recentMenu = recent
-        menuNeedsUpdate(recent)
+        recent.delegate = recentFilesMenu
+        recentFilesMenu.menuNeedsUpdate(recent)
         let locations = file.addItem(withTitle: "Log Locations", action: #selector(showWelcome(_:)), keyEquivalent: "o")
         locations.keyEquivalentModifierMask = [.command, .shift]
         locations.target = self
