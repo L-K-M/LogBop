@@ -381,11 +381,30 @@ public struct LogQuery: Equatable, Sendable {
 
     public var isEmpty: Bool { text.isEmpty && logger.isEmpty && levels.count == LogLevel.allCases.count }
 
-    /// Compiled matcher; nil when the regex is invalid.
+    private let regexCache = LogRegexCache()
+
+    /// Whether the explicit regex exceeds the viewer's complexity policy.
+    public var isComplex: Bool {
+        guard isRegex, !text.isEmpty else { return false }
+        if case .tooComplex = compiledPattern { return true }
+        return false
+    }
+
+    /// Compiled matcher; nil when the regex is invalid or too complex.
     public var regex: NSRegularExpression? {
         guard !text.isEmpty else { return nil }
-        let pattern = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
-        return try? NSRegularExpression(pattern: pattern, options: caseSensitive ? [] : [.caseInsensitive])
+        if case .compiled(let expression) = compiledPattern { return expression }
+        return nil
+    }
+
+    private var compiledPattern: LogRegexCache.Result {
+        regexCache.result(for: text, isRegex: isRegex, caseSensitive: caseSensitive)
+    }
+
+    public static func == (lhs: LogQuery, rhs: LogQuery) -> Bool {
+        lhs.text == rhs.text && lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
+            && lhs.levels == rhs.levels && lhs.logger == rhs.logger && lhs.loggerIsExact == rhs.loggerIsExact
+            && lhs.includeDetails == rhs.includeDetails
     }
 
     public var isValid: Bool { text.isEmpty || !isRegex || regex != nil }
