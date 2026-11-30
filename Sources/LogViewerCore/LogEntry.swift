@@ -279,7 +279,8 @@ public struct LogAccumulator: Sendable {
                              logger: header.logger, message: header.message, isStructured: true,
                              originalHeader: format == .automatic ? line : nil))
             } else if let last = entries.indices.last, entries[last].id > lastFinalizedID,
-                      format == .aem ? entries[last].isStructured : Self.isContinuation(line) {
+                      format == .aem ? (entries[last].isStructured || line.isEmpty)
+                                     : (Self.isContinuation(line) || line.isEmpty) {
                 if entries[last].details.count < maximumDetailLines {
                     entries[last].details.append(line)
                     if maximumTextBytes != nil { retainedTextBytes += line.utf8.count }
@@ -292,7 +293,6 @@ public struct LogAccumulator: Sendable {
                 let entry = LogEntry(id: nextID, level: prefixedLevel == .unknown ? Self.guessLevel(line) : prefixedLevel,
                                      message: line)
                 add(entry)
-                if prefixedLevel == .unknown, let last = flush() { finalized.append(last) }
             }
         }
         trim()
