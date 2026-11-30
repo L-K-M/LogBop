@@ -74,8 +74,7 @@ public struct LogProjection: Sendable {
             if let literal {
                 guard query.levels.contains(entry.level),
                       query.matchesLogger(entry.logger) else { continue }
-                if literal.contains(entry.headerLine)
-                    || (query.includeDetails && entry.details.contains(where: literal.contains)) {
+                if query.matchesSearchText(in: entry, where: literal.contains) {
                     matched.append(entry)
                 }
             } else if query.matches(entry, regex: regex) {

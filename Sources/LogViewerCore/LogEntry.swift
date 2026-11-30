@@ -63,11 +63,14 @@ public struct LogEntry: Identifiable, Equatable, Sendable {
         self.levelToken = levelToken
     }
 
-    /// "org.apache.sling.engine.impl.SlingRequestProcessorImpl" → "o.a.s.e.i.SlingRequestProcessorImpl"
+    /// Abbreviates a long logger while preserving its two most specific components.
     public var shortLogger: String {
         let parts = logger.split(separator: ".")
-        guard parts.count > 2 else { return logger }
-        return parts.dropLast().map { String($0.prefix(1)) }.joined(separator: ".") + "." + parts.last!
+        switch parts.count {
+        case 0...2: return logger
+        case 3: return "\(parts[0].prefix(1)).\(parts[1].prefix(1)).\(parts[2])"
+        default: return "…" + parts.suffix(2).joined(separator: ".")
+        }
     }
 
     /// The logged clock time without the date or time-zone suffix.
@@ -449,16 +452,20 @@ public struct LogQuery: Equatable, Sendable {
         guard !text.isEmpty else { return true }
         if !isRegex {
             let options: String.CompareOptions = caseSensitive ? [] : [.caseInsensitive]
-            // The header line covers the timestamp, level token, thread,
-            // logger and message, matching regex mode's raw-line semantics.
-            if entry.headerLine.range(of: text, options: options) != nil { return true }
-            return includeDetails && entry.details.contains { $0.range(of: text, options: options) != nil }
+            return matchesSearchText(in: entry) { $0.range(of: text, options: options) != nil }
         }
         guard let regex = compiled ?? self.regex else { return false }
         func test(_ value: String) -> Bool {
             regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
         }
-        return test(entry.headerLine) || (includeDetails && entry.details.contains(where: test))
+        return matchesSearchText(in: entry, where: test)
+    }
+
+    /// Match the whole displayed header or an individual displayed detail
+    /// line. ANSI controls are presentation data and remain in the raw entry.
+    func matchesSearchText(in entry: LogEntry, where matches: (String) -> Bool) -> Bool {
+        matches(ANSIText.visibleText(in: entry.headerLine))
+            || (includeDetails && entry.details.contains { matches(ANSIText.visibleText(in: $0)) })
     }
 
     func matchesLogger(_ name: String) -> Bool {
