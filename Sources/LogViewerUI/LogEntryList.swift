@@ -84,22 +84,12 @@ public struct LogEntryList<TailMarker: View>: View {
         Button("Search for This Message") { onSearch(ANSIText.visibleText(in: entry.message)) }
     }
 
-    private func dateSeparator(for entry: LogEntry) -> String? {
-        guard let day = entry.dayLabel else { return nil }
-        let index = LogProjection.lowerBound(entries, id: entry.id)
-        // Compute only for realized dated rows. A plain row between dated
-        // entries belongs to the preceding day and needs no separator.
-        for previous in entries[..<index].reversed() {
-            if let previousDay = previous.dayLabel { return day == previousDay ? nil : day }
-        }
-        return day
-    }
-
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let metrics = LogRow.Metrics(textScale: textScale)
         let insets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
         let columns = LogRowColumns(entries)
+        let dateSeparators = LogDateSeparators.separators(entries)
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
             let rows = List(entries, selection: $selection) { entry in
@@ -108,7 +98,7 @@ public struct LogEntryList<TailMarker: View>: View {
                            toggle: { toggleExpanded(entry.id) },
                            onMessageExpansionChange: { isExpanded in
                                if entry.id == tail?.id { expandedTailMessageID = isExpanded ? entry.id : nil }
-                           }, dateSeparator: { dateSeparator(for: entry) }, menu: { contextMenu(for: entry) })
+                           }, dateSeparator: { dateSeparators[entry.id] }, menu: { contextMenu(for: entry) })
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
