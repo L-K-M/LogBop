@@ -120,6 +120,32 @@ final class FileLogSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testGrowingStackFrameCommitsWithASeparateEntryInTheSamePoll() async throws {
+        let prefix = "  a"
+        let suffix = "t Example.run(Example.java:1)"
+        try await withSession(initial: "ERROR: root\n" + prefix) { url, session in
+            try await waitFor { session.revision == 1 && session.preview == prefix }
+            let root = try XCTUnwrap(session.entries.first)
+            let capture = session.captureID
+
+            try append(suffix, to: url)
+            try await waitFor { session.preview == prefix + suffix }
+            XCTAssertEqual(session.entries, [root])
+            XCTAssertEqual(session.counts, [.error: 1])
+            XCTAssertEqual(session.revision, 1)
+
+            try append("\nINFO: next\n", to: url)
+            try await waitFor { session.entries.count == 2 }
+            XCTAssertEqual(session.entries.map(\.id), [root.id, root.id + 1])
+            XCTAssertEqual(session.entries.map(\.message), ["ERROR: root", "INFO: next"])
+            XCTAssertEqual(session.entries.first?.details, [prefix + suffix])
+            XCTAssertEqual(session.counts, [.error: 1, .info: 1])
+            XCTAssertNil(session.preview)
+            XCTAssertEqual(session.captureID, capture)
+        }
+    }
+
+    @MainActor
     func testRotationCommitsThePreviousFragmentOnce() async throws {
         try await withSession(initial: "first\nunfinished") { url, session in
             try await waitFor { session.revision == 1 && session.preview == "unfinished" }

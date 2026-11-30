@@ -30,6 +30,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         openLogs(urls, from: .explicitFile)
     }
 
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu(title: "Open Recent")
+        populateRecentMenu(menu)
+        return menu
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows {
             if logWindows.isEmpty {
@@ -218,6 +224,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === recentMenu else { return }
+        populateRecentMenu(menu)
+    }
+
+    private func populateRecentMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         let saved = recentFiles.urls
         let available = saved.filter { url in

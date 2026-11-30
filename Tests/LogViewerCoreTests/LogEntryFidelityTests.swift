@@ -14,6 +14,12 @@ final class LogEntryFidelityTests: XCTestCase {
         }
     }
 
+    func testStructuredHeaderFallsBackToTheLevelLabelWithoutAToken() {
+        let entry = LogEntry(id: 0, timestamp: "09.10.2026 14:23:45.123", level: .warn, thread: "main",
+                             logger: "app.Reader", message: "Hello", isStructured: true)
+        XCTAssertEqual(entry.headerLine, "09.10.2026 14:23:45.123 *WARN* [main] app.Reader Hello")
+    }
+
     func testClockDisplayHandlesOptionalFractionsAndOffsets() {
         for (timestamp, expected) in [
             ("09.10.2026 14:23:45", "14:23:45"),
