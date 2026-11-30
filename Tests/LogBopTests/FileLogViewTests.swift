@@ -18,6 +18,9 @@ final class FileLogViewTests: XCTestCase {
 
         XCTAssertEqual(FileLogView.filterDescription(for: query),
                        "Active filters include text “timeout” and logger containing “com.example” and levels ERROR.")
+        query.thread = "[main] worker"
+        XCTAssertEqual(FileLogView.filterDescription(for: query),
+                       "Active filters include text “timeout” and logger containing “com.example” and thread “[main] worker” and levels ERROR.")
         XCTAssertEqual(FileLogView.filterDescription(for: LogQuery()), "Adjust your search or filters.")
         XCTAssertEqual(FileLogView.filterDescription(for: LogQuery(levels: [])),
                        "Active filters include no levels selected.")
