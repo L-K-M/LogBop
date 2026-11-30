@@ -38,9 +38,18 @@ public struct LogLevelFilter: View {
         let identifier = level == .unknown ? "unknown" : level.label.lowercased()
         let action = "\(active ? "Hide" : "Show") \(level.diagnosticAccessibilityName.lowercased()) entries"
         let exactCount = "\(count.formatted()) \(count == 1 ? "entry" : "entries")."
-        let help = [exactCount, action, countScope].compactMap { $0 }.joined(separator: " ")
+        let option = "Option-click to show only this level."
+        let help = [exactCount, action, option, countScope].compactMap { $0 }.joined(separator: " ")
         return Button {
-            if active { levels.remove(level) } else { levels.insert(level) }
+            // Option-click is the solo gesture; a plain click keeps toggling so
+            // the pills stay a multi-select control.
+            if NSEvent.modifierFlags.contains(.option) {
+                levels = LogLevelSelection.solo(level, current: levels)
+            } else if active {
+                levels.remove(level)
+            } else {
+                levels.insert(level)
+            }
         } label: {
             HStack(spacing: 3) {
                 Text(symbol).font(.caption.weight(.bold))
@@ -62,6 +71,19 @@ public struct LogLevelFilter: View {
             .overlay(Capsule().strokeBorder(active ? Color.clear : style.text))
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Show Only \(level.diagnosticAccessibilityName)") { levels = [level] }
+            if level != .error && level != .unknown {
+                Button("Show \(level.diagnosticAccessibilityName) and More Severe") {
+                    levels = LogLevelSelection.atLeast(level)
+                }
+            }
+            Button("Show All Levels") { levels = Set(LogLevel.allCases) }
+        }
+        .accessibilityAction(named: Text("Show Only \(level.diagnosticAccessibilityName)")) {
+            levels = [level]
+        }
+        .accessibilityAction(named: Text("Show All Levels")) { levels = Set(LogLevel.allCases) }
         .accessibilityLabel(level.diagnosticAccessibilityName)
         .accessibilityValue("\(count) \(count == 1 ? "entry" : "entries"), \(active ? "shown" : "hidden")")
         .accessibilityHint(countScope ?? "")

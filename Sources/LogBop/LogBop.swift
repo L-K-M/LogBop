@@ -159,6 +159,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.viewState.resetTextSize()
     }
 
+    @objc private func applyLevelPreset(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem, let preset = item.representedObject as? LevelPreset,
+              let window = NSApp.keyWindow as? LogWindow else { return }
+        window.viewState.applyLevelPreset(preset)
+    }
+
+    @objc private func clearFilters(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.requestClearFilters()
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         let window = NSApp.keyWindow as? LogWindow
         switch menuItem.action {
@@ -175,6 +185,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return window != nil
         case #selector(toggleWrap(_:)):
             menuItem.state = window?.viewState.wrap == true ? .on : .off
+            return window != nil
+        case #selector(applyLevelPreset(_:)), #selector(clearFilters(_:)):
             return window != nil
         default:
             return true
@@ -298,6 +310,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let wrap = view.addItem(withTitle: "Wrap Long Lines", action: #selector(toggleWrap(_:)), keyEquivalent: "w")
         wrap.keyEquivalentModifierMask = [.command, .shift]
         wrap.target = self
+        let levels = submenu("Levels", in: view)
+        for preset in LevelPreset.allCases {
+            let item = levels.addItem(withTitle: preset.title, action: #selector(applyLevelPreset(_:)),
+                                      keyEquivalent: preset.keyEquivalent)
+            item.keyEquivalentModifierMask = .command
+            item.target = self
+            item.representedObject = preset
+        }
+        levels.addItem(.separator())
+        levels.addItem(withTitle: "Clear Filters", action: #selector(clearFilters(_:)), keyEquivalent: "6").target = self
         view.addItem(.separator())
         let arrow = UnicodeScalar(NSDownArrowFunctionKey).map(String.init) ?? ""
         view.addItem(withTitle: "Jump to Latest", action: #selector(jumpToLatest(_:)), keyEquivalent: arrow).target = self

@@ -50,6 +50,12 @@ struct FileLogView: View {
             pendingMatch = nil
             refresh()
         }
+        .onChange(of: viewState.levelPresetRequest) { _, _ in
+            var updated = query
+            updated.levels = viewState.requestedLevelPreset.selection
+            query = updated
+        }
+        .onChange(of: viewState.clearFiltersRequest) { _, _ in resetFilters() }
         .onChange(of: session.findNextRequest) { _, _ in requestMatch(.next) }
         .onChange(of: session.findPreviousRequest) { _, _ in requestMatch(.previous) }
         .onChange(of: navigationReady) { _, ready in
