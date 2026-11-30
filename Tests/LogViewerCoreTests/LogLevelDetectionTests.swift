@@ -107,6 +107,41 @@ final class LogLevelDetectionTests: XCTestCase {
         XCTAssertEqual(levels(["this is an error message"]), [.unknown])
     }
 
+    func testBareEnglishWordAliasesNeedCapitalsOrADelimiter() {
+        XCTAssertEqual(levels([
+            "Critical section entered in 3 ms",
+            "Alert sent to on-call rotation",
+            "Severe weather API returned 200",
+            "Config reloaded from /etc/app.yaml",
+            "Fine-grained locking enabled",
+            "Info.plist was modified",
+        ]), Array(repeating: LogLevel.unknown, count: 6))
+    }
+
+    func testCapitalizedOrDelimitedAliasesKeepTheirLevel() {
+        XCTAssertEqual(levels([
+            "CRITICAL disk full", "Critical: disk full", "ALERT: pager",
+            "CONFIG reloaded", "NOTICE: maintenance", "VERBOSE logging",
+        ]), [.error, .error, .error, .debug, .info, .trace])
+    }
+
+    func testBareAliasNeedsCapitalsOrADelimiter() {
+        XCTAssertEqual(levels([
+            "CRITICAL disk full",
+            "Critical: disk full",
+            "[alert] x",
+            "2026-11-30 10:00:00 Critical x",
+            "Warning: mixed",
+        ]), [.error, .error, .error, .error, .warn])
+    }
+
+    func testThrowableGuessRequiresAnUppercaseClassInitial() {
+        XCTAssertEqual(levels(["onError called", "handleException later"]), [.unknown, .unknown])
+        XCTAssertEqual(levels([
+            "java.io.IOException: timeout", "Exception in thread main", "ValueError: bad",
+        ]), [.error, .error, .error])
+    }
+
     func testUnqualifiedExceptionAfterPlainEntryStartsANewEntry() {
         var capture = LogAccumulator(format: .automatic)
         capture.append(lines: ["INFO: ready", "MyException: boom"])

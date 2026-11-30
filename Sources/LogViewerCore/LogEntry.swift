@@ -463,8 +463,17 @@ public struct LogAccumulator: Sendable {
 
     private static func guessExceptionLevel(_ line: String) -> LogLevel {
         guard let match = exceptionPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-              let range = Range(match.range(at: 1), in: line) else { return .unknown }
-        return LogEntry.isThrowableName(line[range]) ? .error : .unknown
+              let range = Range(match.range(at: 1), in: line),
+              LogEntry.isThrowableName(line[range]),
+              hasUppercaseClassInitial(line[range]) else { return .unknown }
+        return .error
+    }
+
+    /// Whether the last dotted component of a throwable name starts with an
+    /// uppercase letter. `java.io.IOException` qualifies; `onError` does not.
+    private static func hasUppercaseClassInitial(_ name: Substring) -> Bool {
+        let start = name.lastIndex(of: ".").map { name.index(after: $0) } ?? name.startIndex
+        return start < name.endIndex && name[start].isUppercase
     }
 
     /// A level token at the start of a line, optionally after a date/time prefix.
@@ -481,8 +490,34 @@ public struct LogAccumulator: Sendable {
     private static func prefixedLevel(_ line: String) -> LogLevel {
         guard let match = levelPrefix?.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
               let range = Range(match.range(at: 1), in: line) else { return .unknown }
-        return LogLevel(token: line[range])
+        let token = line[range]
+        // A bare token (no timestamp or bracket) must end at a real delimiter,
+        // and an English-word alias must be capitalized or strongly delimited.
+        // This keeps prose such as "Critical section entered" and "Info.plist"
+        // from taking a level while canonical tokens keep any case.
+        if range.lowerBound == line.startIndex {
+            let next = range.upperBound
+            let delimiter = next == line.endIndex || Self.levelDelimiters.contains(line[next])
+            let alias = Self.englishWordAliases.contains(token.uppercased())
+            let capitalized = token.allSatisfy { !$0.isLetter || $0.isUppercase }
+            let strongDelimiter = next < line.endIndex && Self.strongLevelDelimiters.contains(line[next])
+            guard delimiter, !alias || capitalized || strongDelimiter else { return .unknown }
+        }
+        return LogLevel(token: token)
     }
+
+    /// Tokens that are also English words. They only classify a bare line when
+    /// capitalized or followed by a strong delimiter.
+    private static let englishWordAliases: Set<String> = [
+        "SEVERE", "NOTICE", "CRIT", "CRITICAL", "ALERT", "EMERG",
+        "FINE", "FINER", "FINEST", "CONFIG", "VERBOSE",
+    ]
+
+    private static let levelDelimiters: Set<Character> = [
+        " ", "\t", "\n", "\r", "\u{0C}", ":", "]", "|", ")",
+    ]
+
+    private static let strongLevelDelimiters: Set<Character> = [":", "]", "|"]
 
     private static func isContinuation(_ line: String, afterExplicitHeader: Bool) -> Bool {
         let text = LogEntry.traceText(line)
