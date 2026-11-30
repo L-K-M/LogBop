@@ -16,6 +16,7 @@ public final class LogFilter {
         var highlight: NSRegularExpression?
         var query: LogQuery?
         var captureID: UUID?
+        var revision: Int?
     }
 
     private var result = Result()
@@ -29,8 +30,9 @@ public final class LogFilter {
     @ObservationIgnored private var input: Input?
     @ObservationIgnored private var source: [LogEntry] = []
     @ObservationIgnored private var projection = LogProjection()
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var scanGeneration = UUID()
     @ObservationIgnored private var requestedHighlight: NSRegularExpression?
 
     public init() {}
@@ -40,60 +42,92 @@ public final class LogFilter {
         result.captureID == captureID && result.query == query
     }
 
+    /// Whether the displayed rows also include the requested live revision.
+    public func isApplied(_ query: LogQuery, captureID: UUID, revision: Int) -> Bool {
+        isApplied(query, captureID: captureID) && result.revision == revision
+    }
+
     public func update(_ source: [LogEntry], revision: Int, captureID: UUID, query: LogQuery) {
         let next = Input(revision: revision, captureID: captureID, query: query)
-        if input?.query != query {
+        let queryChanged = input?.query != query
+        let captureChanged = input?.captureID != captureID
+        if queryChanged {
             requestedHighlight = query.regex
-            regexValid = query.text.isEmpty || !query.isRegex || requestedHighlight != nil
+            regexValid = query.isValid
+            debounceTask?.cancel()
+            debounceTask = nil
         }
-        if input?.captureID != captureID {
-            projection = LogProjection()
-            result = Result()
+        if queryChanged || captureChanged {
+            cancelScan()
         }
+        if captureChanged { projection = LogProjection() }
         input = next
         self.source = source
         if query.isEmpty || !regexValid {
             result = Result(entries: regexValid ? source : [], highlight: requestedHighlight,
-                            query: query, captureID: captureID)
+                            query: query, captureID: captureID, revision: revision)
             isFiltering = false
             return
         }
+        // Keep the previous rows and highlight together until the new
+        // projection is ready, even if the capture's IDs have changed.
         isFiltering = !isApplied(query, captureID: captureID)
-        guard task == nil else { return }
-        let generation = generation
-        task = Task { [weak self] in
-            while !Task.isCancelled, let self, self.generation == generation, let current = self.input,
-                  !current.query.isEmpty, self.regexValid {
-                let source = self.source
-                let previous = self.projection
-                let highlight = self.requestedHighlight
-                let nextProjection = await Task.detached(priority: .userInitiated) {
-                    var result = previous
-                    result.update(source, query: current.query)
-                    return result
-                }.value
-                guard !Task.isCancelled, self.generation == generation else { return }
-                if self.input?.captureID == current.captureID {
-                    self.projection = nextProjection
-                    if self.input?.query == current.query {
-                        self.result = Result(entries: nextProjection.entries, highlight: highlight,
-                                             query: current.query, captureID: current.captureID)
-                        self.isFiltering = false
-                    }
-                }
-                if self.input == current {
-                    self.task = nil
-                    return
-                }
+        if queryChanged {
+            debounceTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.debounceTask = nil
+                self.startScan()
             }
-            if let self, self.generation == generation { self.task = nil }
+        } else if debounceTask == nil {
+            startScan()
         }
     }
 
+    private func startScan() {
+        guard scanTask == nil else { return }
+        let generation = scanGeneration
+        scanTask = Task { [weak self] in
+            defer {
+                if self?.scanGeneration == generation { self?.scanTask = nil }
+            }
+            while !Task.isCancelled, let current = self?.input,
+                  let source = self?.source, let previous = self?.projection {
+                let highlight = self?.requestedHighlight
+                let scan = Task.detached(priority: .userInitiated) { () -> LogProjection? in
+                    var candidate = previous
+                    guard candidate.update(source, query: current.query, isCancelled: { Task.isCancelled }) else {
+                        return nil
+                    }
+                    return candidate
+                }
+                let updated = await withTaskCancellationHandler {
+                    await scan.value
+                } onCancel: {
+                    scan.cancel()
+                }
+                guard let self, !Task.isCancelled, self.scanGeneration == generation, let updated else { return }
+                self.projection = updated
+                self.result = Result(entries: updated.entries, highlight: highlight, query: current.query,
+                                     captureID: current.captureID, revision: current.revision)
+                self.isFiltering = false
+                if self.input == current { return }
+            }
+        }
+    }
+
+    private func cancelScan() {
+        scanGeneration = UUID()
+        scanTask?.cancel()
+        scanTask = nil
+    }
+
     public func stop() {
-        generation = UUID()
-        task?.cancel()
-        task = nil
+        debounceTask?.cancel()
+        debounceTask = nil
+        cancelScan()
+        input = nil
+        source = []
         isFiltering = false
     }
 }
