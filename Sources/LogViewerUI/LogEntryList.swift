@@ -98,12 +98,13 @@ public struct LogEntryList<TailMarker: View>: View {
     private func list(loggerWidth: CGFloat) -> some View {
         let tail = entries.last
         let metrics = LogRow.Metrics(textScale: textScale)
-        let showMetadata = entries.contains(where: \.isStructured)
+        let insets = EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6)
+        let columns = LogRowColumns(entries)
         let tailExpanded = tail.map { expanded.contains($0.id) } ?? false
         return ScrollViewReader { proxy in
             let rows = List(entries, selection: $selection) { entry in
                 LogListRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded.contains(entry.id),
-                           loggerWidth: loggerWidth, showMetadata: showMetadata, metrics: metrics,
+                           loggerWidth: loggerWidth, columns: columns, metrics: metrics,
                            toggle: { toggleExpanded(entry.id) },
                            onMessageExpansionChange: { isExpanded in
                                if entry.id == tail?.id { expandedTailMessageID = isExpanded ? entry.id : nil }
@@ -111,10 +112,16 @@ public struct LogEntryList<TailMarker: View>: View {
                 .overlay(alignment: .bottomLeading) {
                     if follow && entry.id == tail?.id { tailMarker() }
                 }
-                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                .listRowInsets(insets)
                 .listRowSeparator(showsRowSeparators ? .automatic : .hidden)
             }
             .listStyle(.plain)
+            // The table's default 24 pt minimum pads one-line rows and makes
+            // wrapped rows grow unevenly; a one-line minimum sizes rows to their
+            // content. Not a token 1 pt: the table also assumes this height for
+            // rows it has not measured, and follow and scrolling in long logs
+            // depend on that estimate staying close to real rows.
+            .environment(\.defaultMinListRowHeight, metrics.singleLineRowHeight + insets.top + insets.bottom)
             .font(.system(.callout, design: .monospaced))
             .onExitCommand { selection = nil }
             .onChange(of: focusRequest) { _, _ in
@@ -167,7 +174,7 @@ private struct LogListRow<Menu: View>: View {
     let wrap: Bool
     let expanded: Bool
     let loggerWidth: CGFloat
-    let showMetadata: Bool
+    let columns: LogRowColumns
     let metrics: LogRow.Metrics
     let toggle: () -> Void
     let onMessageExpansionChange: (Bool) -> Void
@@ -176,7 +183,7 @@ private struct LogListRow<Menu: View>: View {
 
     var body: some View {
         LogRow(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: loggerWidth,
-               showMetadata: showMetadata, metrics: metrics, toggle: toggle,
+               columns: columns, metrics: metrics, toggle: toggle,
                onMessageExpansionChange: onMessageExpansionChange, dateSeparator: dateSeparator())
             .contextMenu(menuItems: menu)
     }

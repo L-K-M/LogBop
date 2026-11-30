@@ -4,8 +4,10 @@ import Foundation
 /// catastrophically.
 ///
 /// This guard rejects common cases of repeated groups with variable-length
-/// quantifiers or ambiguous alternations. Accepted patterns can still be slow
-/// because `NSRegularExpression` has no per-match time limit.
+/// quantifiers or ambiguous alternations. Accepted patterns can still be slow,
+/// so treat it as a fast first check. `NSRegularExpression` has no time limit
+/// option, but with `.reportProgress` it calls back during a match and stops
+/// when asked to; `LogProjection` relies on that to bound each search.
 public enum LogRegexSafety {
     /// Limit for explicit patterns, in UTF-16 code units.
     public static let maximumPatternLength = 1024

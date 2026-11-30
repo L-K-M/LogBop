@@ -141,12 +141,8 @@ struct MemphisWelcome: View {
 
                 Button(action: openFiles) {
                     Label("Open Log Files…", systemImage: "folder")
-                        .fontWeight(.semibold)
-                        .foregroundStyle(MemphisPalette.ink)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MemphisPalette.yellow)
-                .controlSize(.large)
+                .buttonStyle(MemphisProminentButtonStyle(accent: MemphisPalette.yellow, backdrop: MemphisPalette.ink))
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, 4)
             }

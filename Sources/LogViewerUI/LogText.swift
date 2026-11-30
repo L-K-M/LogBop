@@ -9,6 +9,15 @@ enum LogText {
     }
 
     private static let highlightLimit = 50
+    /// Highlighting runs on the main thread for every rendered text, so a
+    /// pattern that backtracks badly must not hold it. Highlights are
+    /// cosmetic: a text cut off here keeps the matches found so far and is
+    /// cached like a complete one.
+    private static let highlightBudget: Duration = .milliseconds(2)
+    /// ICU reports progress about once per character scanned and periodically
+    /// while it backtracks. Reading the clock on every callback would cost
+    /// more than the scan itself.
+    private static let progressCallbacksPerCheck = 16
     private static let cache = {
         let cache = NSCache<CacheKey, CachedText>()
         cache.countLimit = 128
@@ -16,13 +25,17 @@ enum LogText {
         return cache
     }()
 
-    static func attributed(_ raw: String, highlight: NSRegularExpression?, scheme: ColorScheme) -> AttributedString {
+    /// - Parameter budget: How long highlighting may take. Tests that check
+    ///   which ranges are highlighted pass a generous budget.
+    static func attributed(_ raw: String, highlight: NSRegularExpression?, scheme: ColorScheme,
+                           budget: Duration = highlightBudget) -> AttributedString {
         let byteCount = raw.utf8.count
         let key = byteCount <= 4 * 1024 ? CacheKey(raw: raw, highlight: highlight, scheme: scheme) : nil
         if let key, let cached = cache.object(forKey: key) { return cached.value }
 
         var remaining = highlightLimit
-        let result = render(raw, highlight: highlight, scheme: scheme, remaining: &remaining)
+        let result = render(raw, highlight: highlight, scheme: scheme, remaining: &remaining,
+                            deadline: ContinuousClock.now + budget)
         if let key { cache.setObject(CachedText(result), forKey: key, cost: byteCount) }
         return result
     }
@@ -47,16 +60,18 @@ enum LogText {
         }
         var result = AttributedString()
         var remaining = highlightLimit
+        let deadline = ContinuousClock.now + highlightBudget
         for (index, line) in lines.enumerated() {
             if index > 0 { result.append(AttributedString("\n")) }
             let lineHighlight = index == 0 || highlightDetails ? highlight : nil
-            result.append(render(line, highlight: lineHighlight, scheme: scheme, remaining: &remaining))
+            result.append(render(line, highlight: lineHighlight, scheme: scheme, remaining: &remaining,
+                                 deadline: deadline))
         }
         return Text(result)
     }
 
     private static func render(_ raw: String, highlight: NSRegularExpression?, scheme: ColorScheme,
-                               remaining: inout Int) -> AttributedString {
+                               remaining: inout Int, deadline: ContinuousClock.Instant) -> AttributedString {
         let visibleText: String
         var result: AttributedString
         if ANSIText.containsControlSequences(raw) {
@@ -72,10 +87,21 @@ enum LogText {
             visibleText = raw
             result = AttributedString(raw)
         }
-        if let highlight, remaining > 0 {
+        if let highlight, remaining > 0, ContinuousClock.now < deadline {
             var budget = remaining
-            highlight.enumerateMatches(in: visibleText, range: NSRange(visibleText.startIndex..., in: visibleText)) { match, _, stop in
-                guard let match else { return }
+            var progressCallbacks = 0
+            // Progress callbacks are the only point at which a running match
+            // can be stopped.
+            highlight.enumerateMatches(in: visibleText, options: .reportProgress,
+                                       range: NSRange(visibleText.startIndex..., in: visibleText)) { match, _, stop in
+                guard let match else {
+                    progressCallbacks += 1
+                    if progressCallbacks.isMultiple(of: progressCallbacksPerCheck), ContinuousClock.now >= deadline {
+                        budget = 0
+                        stop.pointee = true
+                    }
+                    return
+                }
                 budget -= 1
                 if budget == 0 { stop.pointee = true }
                 guard let swiftRange = Range(match.range, in: visibleText),

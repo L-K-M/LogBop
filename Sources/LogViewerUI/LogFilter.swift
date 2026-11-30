@@ -8,12 +8,16 @@ import Observation
 public final class LogFilter {
     public var entries: [LogEntry] { result.entries }
     public var highlight: NSRegularExpression? { result.highlight }
+    /// Whether the displayed query's regex ran past the projection's time
+    /// budget on one line, which leaves no rows to show.
+    public var isRegexTooSlow: Bool { result.isRegexTooSlow }
     public private(set) var regexValid = true
     public private(set) var isFiltering = false
 
     private struct Result {
         var entries: [LogEntry] = []
         var highlight: NSRegularExpression?
+        var isRegexTooSlow = false
         var query: LogQuery?
         var captureID: UUID?
         var revision: Int?
@@ -53,6 +57,19 @@ public final class LogFilter {
     /// Whether the displayed rows also include the requested live revision.
     public func isApplied(_ query: LogQuery, captureID: UUID, revision: Int) -> Bool {
         isApplied(query, captureID: captureID) && result.revision == revision
+    }
+
+    /// The displayed row with the given ID, if `entries` contains it.
+    ///
+    /// The displayed rows can lag a pending query, capture or revision, so the
+    /// row may be one the pending result excludes, or an older copy of an
+    /// entry that is still growing. Entry IDs restart with each capture, so
+    /// drop stored IDs when the capture changes, and check `isApplied` before
+    /// acting on the row as part of the requested query.
+    public func displayedEntry(id: LogEntry.ID) -> LogEntry? {
+        let entries = result.entries
+        let index = LogProjection.lowerBound(entries, id: id)
+        return index < entries.count && entries[index].id == id ? entries[index] : nil
     }
 
     public func update(_ source: [LogEntry], revision: Int, captureID: UUID, query: LogQuery) {
@@ -116,7 +133,8 @@ public final class LogFilter {
                 }
                 guard let self, !Task.isCancelled, self.scanGeneration == generation, let updated else { return }
                 self.projection = updated
-                self.result = Result(entries: updated.entries, highlight: highlight, query: current.query,
+                self.result = Result(entries: updated.entries, highlight: highlight,
+                                     isRegexTooSlow: updated.isRegexTooSlow, query: current.query,
                                      captureID: current.captureID, revision: current.revision)
                 self.isFiltering = false
                 if self.input == current { return }
