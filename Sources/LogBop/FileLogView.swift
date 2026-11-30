@@ -105,8 +105,8 @@ struct FileLogView: View {
                     Label(arrivals > 0 ? "\(arrivals) new \(arrivals == 1 ? "entry" : "entries")" : "Jump to Latest",
                           systemImage: "arrow.down.to.line")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MemphisPalette.aqua)
+                .buttonStyle(MemphisProminentButtonStyle(accent: MemphisPalette.aqua,
+                                                         backdrop: MemphisPalette.logSurface(colorScheme)))
                 .help("Jump to the newest entry (⌘↓)")
                 .accessibilityIdentifier("log-jump-to-latest")
                 .padding(12)
