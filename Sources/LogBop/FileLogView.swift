@@ -355,7 +355,10 @@ struct FileLogView: View {
 
     private func copyContext(_ entry: LogEntry) {
         guard rowsAreCurrent else { return }
-        LogCopyCoordinator.shared.copyContext(around: entry.id, in: session.entries)
+        guard LogCopyCoordinator.shared.copyContext(entry, in: session.entries) != nil else {
+            NSSound.beep()
+            return
+        }
     }
 
     private func copyEntryJSON(_ entry: LogEntry) {
