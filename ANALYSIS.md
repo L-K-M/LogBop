@@ -2,7 +2,7 @@
 
 This is the consolidated design and engineering backlog for future LogBop work. Pick open work here, preserve the stated constraints, and verify the proposed behavior before changing it. Entries record severity, effort (S: a focused few hours; M: about a day; L: several days or a design decision), location, problem, impact, proposal, verification and risks; estimates for older-only entries are planning judgments. “Plausible” marks claims that still need confirmation.
 
-File:line references and review observations refer to commit `683f119` and may drift. Open pull requests listed below are implemented work awaiting merge, not released behavior; A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
+File:line references and review observations refer to commit `683f119` and may drift. The implementations listed below were merged to main through #73 to #94 on 2026-11-30. A partially implemented ID appears once in that section and once in its owning theme, where only its remaining scope is open. Absorbed IDs resolve through the surviving entry. Historical measurements remain baselines, not promises or proof of current bottlenecks.
 
 ## Shovel-ready next steps
 
@@ -31,7 +31,7 @@ File:line references and review observations refer to commit `683f119` and may d
 - **VIS-12 Make the meter react at normal rates** · low · S: small measured mapping and light-mode contrast improvements.
 - **FUN-03 Track last arrival, quiet and bursts** · medium · M: testable clock-based logic supplies shared arrival counts.
 
-## Implemented in open pull requests
+## Merged implementations
 
 The full implementation design and validation live in each PR description. These entries record only the implemented scope and any remaining follow-up.
 
@@ -69,7 +69,7 @@ The full implementation design and validation live in each PR description. These
 
 - **Pull request:** #87
 - **Implemented scope:** A search or level edit removed the selected inspector during the 120 ms debounce and scan, resetting its split size and local state. Look up the inspected entry in displayed rows through LogFilter.displayedEntry(id:), while applied-result guards remain for list actions and export; the inspector copies its own captured entry. This fully covers the proposal and supersedes the old claim that the inspector must always use applied results.
-- **Follow-ups and caveats:** FileLogView keeps `selection` and `query` as private `@State`, so pane identity, the Format JSON state and the divider position have no view-level test; adding one needs a hosting harness or a state extraction (see the FileLogModel/LogViewState ownership proposals).
+- **Follow-ups and caveats:** FileLogView keeps `selection` and `query` as private `@State`, so pane identity, the Format JSON state and the divider position have no view-level test; adding one needs a hosting harness or a state extraction (see the FileLogModel/LogViewState ownership proposals). While a query is pending, the open inspector highlights with the pending pattern; #74's 2 ms highlight budget bounds that work.
 
 ### BUG-07 Find Homebrew service logs under the installation prefix
 
@@ -113,7 +113,7 @@ The full implementation design and validation live in each PR description. These
 
 - **Pull request:** #89
 - **Implemented scope:** AppKit frame keys retained paths forever after Open Recent was cleared or evicted them. Prune only LogBop frame names not in recent or open paths at launch, recording and clearing, keeping unrelated keys. This fully covers the proposal; old files outside the ten-item history no longer restore frames.
-- **Follow-ups and caveats:** The scan depends on AppKit's `NSWindow Frame <name>` defaults-key convention, not API; if it changes, nothing is removed (fail-safe) and the AppKit-backed test fails. Merging with #90 needs a `didClear` callback on `RecentFilesMenu` that calls the pruning, or cleared files keep their frames until the next launch.
+- **Follow-ups and caveats:** The scan depends on AppKit's `NSWindow Frame <name>` defaults-key convention, not API; if it changes, nothing is removed (fail-safe) and the AppKit-backed test fails. Since #90 moved Clear Menu into `RecentFilesMenu`, its `didClear` callback runs the pruning.
 
 ### BUG-20 Keep recent-file probes out of shortcut matching
 
@@ -136,8 +136,8 @@ The full implementation design and validation live in each PR description. These
 ### VIS-03 Give severity controls accessible theme colors
 
 - **Pull request:** #92
-- **Implemented scope:** Filter pills measured only 1.62-2.75:1 on light panels, and system hues competed with Memphis accents. PR 1 supplies LogLevelStyle and LogViewerTheme with legible standard and Memphis styles for pills, badges and inspector labels, and strokeBorder pills at 4 pt spacing. The optional 3 pt error rail and 6% error row tint remain in VIS-03; sequence LogLevelFilter edits with VIS-06.
-- **Follow-ups and caveats:** Inactive pills draw their label in the level's `text` color instead of `.secondary`, which measures 3.83:1 on the light Memphis panel. The standard theme's fixed sRGB text colors were measured against macOS 27 backgrounds; on an older macOS with a gray window background around (236,236,236), WARN and TRACE may fall below 4.5:1.
+- **Implemented scope:** Filter pills measured only 1.62-2.75:1 on light panels, and system hues competed with Memphis accents. PR 1 supplies LogLevelStyle and LogViewerTheme with legible standard and Memphis styles for pills, badges and inspector labels, and strokeBorder pills at 4 pt spacing. The optional 3 pt error rail and 6% error row tint remain in VIS-03.
+- **Follow-ups and caveats:** Inactive pills draw their label in the level's `text` color instead of `.secondary`, which measures 3.83:1 on the light Memphis panel. The standard theme's light WARN (189, 48, 0) and TRACE (100, 100, 104) are slightly darker than Apple's increased-contrast colors, so they reach about 5:1 on the (236, 236, 236) window background of macOS 14 and 15; `LogViewerThemeTests` pins that background, because the system-color checks resolve the test machine's own backgrounds.
 
 ### VIS-06 Stabilize status and counts
 
