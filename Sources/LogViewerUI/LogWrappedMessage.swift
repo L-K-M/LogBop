@@ -7,6 +7,13 @@ struct LogWrappedMessage: View {
     let wrap: Bool
     let onExpansionChange: (Bool) -> Void
 
+    /// The hidden measuring copy only has to distinguish "fits in the four
+    /// displayed lines" from "does not". Clipping it at five lines gives the
+    /// same verdict as an unlimited copy without laying out the whole message:
+    /// a shorter message clips to its full height, and a longer one is taller
+    /// than the four-line copy by at least one line.
+    private static let measuringLineLimit = 5
+
     @State private var expanded = false
     @State private var heights = Heights()
 
@@ -24,7 +31,7 @@ struct LogWrappedMessage: View {
                         }
                     }
                     .background(alignment: .topLeading) {
-                        message(lineLimit: nil)
+                        message(lineLimit: Self.measuringLineLimit)
                             .background {
                                 GeometryReader { geometry in
                                     Color.clear.preference(key: HeightsKey.self, value: Heights(full: geometry.size.height))
