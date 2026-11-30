@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import LogViewerCore
 import LogViewerUI
 import Observation
@@ -41,18 +42,24 @@ enum LevelPreset: CaseIterable, Sendable {
 /// Per-window reading controls shared by the view and menu commands.
 @MainActor @Observable
 final class LogViewState {
-    private static let textScaleStep: CGFloat = 1.15
+    /// The scale is derived from an integer step so repeated ⌘+/⌘− pairs are
+    /// exact: `pow(1.15, n)` returns exactly 1 at `n == 0`, while multiplying
+    /// a clamped scale drifts by ulps and never lands on 100% again.
+    private static let textScaleBase: Double = 1.15
+    private static let minimumTextStep = -3
+    private static let maximumTextStep = 5
+    private static let actualTextStep = 0
     private static let minimumTextScale: CGFloat = 0.7
     private static let maximumTextScale: CGFloat = 2
-    private static let actualTextScale: CGFloat = 1
-    /// Repeated steps drift by a few ulps (four steps down from the largest
-    /// size and back up land just below it), so a scale this close to a
-    /// bound or to the actual size counts as being there.
-    private static let textScaleTolerance: CGFloat = 0.001
 
     private(set) var follow = true
     var wrap = true
-    private(set) var textScale = LogViewState.actualTextScale
+    private var textStep = LogViewState.actualTextStep
+    var textScale: CGFloat {
+        CGFloat(min(Double(LogViewState.maximumTextScale),
+                    max(Double(LogViewState.minimumTextScale),
+                        pow(LogViewState.textScaleBase, Double(textStep)))))
+    }
     private(set) var jumpRequest = 0
     private var pausedAtTailID: Int?
 
@@ -96,21 +103,15 @@ final class LogViewState {
         jumpRequest += 1
     }
 
-    var canIncreaseTextSize: Bool { textScale < Self.maximumTextScale - Self.textScaleTolerance }
-    var canDecreaseTextSize: Bool { textScale > Self.minimumTextScale + Self.textScaleTolerance }
-    var isActualTextSize: Bool { abs(textScale - Self.actualTextScale) < Self.textScaleTolerance }
+    var canIncreaseTextSize: Bool { textStep < Self.maximumTextStep }
+    var canDecreaseTextSize: Bool { textStep > Self.minimumTextStep }
+    var isActualTextSize: Bool { textStep == Self.actualTextStep }
 
-    func increaseTextSize() {
-        textScale = min(Self.maximumTextScale, textScale * Self.textScaleStep)
-    }
+    func increaseTextSize() { textStep = min(Self.maximumTextStep, textStep + 1) }
 
-    func decreaseTextSize() {
-        textScale = max(Self.minimumTextScale, textScale / Self.textScaleStep)
-    }
+    func decreaseTextSize() { textStep = max(Self.minimumTextStep, textStep - 1) }
 
-    func resetTextSize() {
-        textScale = Self.actualTextScale
-    }
+    func resetTextSize() { textStep = Self.actualTextStep }
 
     func resetArrivalCount() {
         if !follow { pausedAtTailID = -1 }
