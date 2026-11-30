@@ -54,9 +54,15 @@ enum LogText {
     /// Details are searched line by line. Use that same boundary for highlights,
     /// while limiting the total work for one rendered stack trace.
     static func lines(_ lines: [String], highlight: NSRegularExpression?, scheme: ColorScheme,
-                      highlightDetails: Bool = true) -> Text {
-        if highlight == nil && !lines.contains(where: ANSIText.containsControlSequences) {
-            return Text(lines.joined(separator: "\n"))
+                      highlightDetails: Bool = true, traceAccent: Color? = nil) -> Text {
+        Text(attributedLines(lines, highlight: highlight, scheme: scheme,
+                             highlightDetails: highlightDetails, traceAccent: traceAccent))
+    }
+
+    static func attributedLines(_ lines: [String], highlight: NSRegularExpression?, scheme: ColorScheme,
+                                highlightDetails: Bool = true, traceAccent: Color? = nil) -> AttributedString {
+        if traceAccent == nil, highlight == nil, !lines.contains(where: ANSIText.containsControlSequences) {
+            return AttributedString(lines.joined(separator: "\n"))
         }
         var result = AttributedString()
         var remaining = highlightLimit
@@ -64,14 +70,33 @@ enum LogText {
         for (index, line) in lines.enumerated() {
             if index > 0 { result.append(AttributedString("\n")) }
             let lineHighlight = index == 0 || highlightDetails ? highlight : nil
+            let baseStyle = traceAccent.map { Self.traceStyle(for: line, accent: $0) }
             result.append(render(line, highlight: lineHighlight, scheme: scheme, remaining: &remaining,
-                                 deadline: deadline))
+                                 deadline: deadline, baseStyle: baseStyle))
         }
-        return Text(result)
+        return result
+    }
+
+    /// The base appearance of one detail line, applied only when the line has
+    /// no ANSI styling of its own and before search highlighting, so a match
+    /// still wins.
+    private static func traceStyle(for line: String, accent: Color) -> (inout AttributedString) -> Void {
+        switch LogTraceLine.classify(line) {
+        case .exception, .cause:
+            return { text in
+                text.foregroundColor = accent
+                text.inlinePresentationIntent = .stronglyEmphasized
+            }
+        case .frameworkFrame:
+            return { text in text.foregroundColor = .secondary }
+        case .appFrame, .elided, .other:
+            return { _ in }
+        }
     }
 
     private static func render(_ raw: String, highlight: NSRegularExpression?, scheme: ColorScheme,
-                               remaining: inout Int, deadline: ContinuousClock.Instant) -> AttributedString {
+                               remaining: inout Int, deadline: ContinuousClock.Instant,
+                               baseStyle: ((inout AttributedString) -> Void)? = nil) -> AttributedString {
         let visibleText: String
         var result: AttributedString
         if ANSIText.containsControlSequences(raw) {
@@ -86,6 +111,7 @@ enum LogText {
         } else {
             visibleText = raw
             result = AttributedString(raw)
+            baseStyle?(&result)
         }
         if let highlight, remaining > 0, ContinuousClock.now < deadline {
             var budget = remaining

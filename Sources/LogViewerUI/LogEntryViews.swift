@@ -172,7 +172,8 @@ public struct LogRow: View {
             if expanded {
                 let preview = entry.details.prefix(120)
                 VStack(alignment: .leading, spacing: 3) {
-                    LogText.lines(Array(preview), highlight: highlight, scheme: colorScheme)
+                    LogText.lines(Array(preview), highlight: highlight, scheme: colorScheme,
+                                  traceAccent: theme.style(for: .error, in: colorScheme).text)
                         .font(metrics.detailFont)
                         .textSelection(.enabled)
                     if preview.count < entry.details.count {
@@ -361,7 +362,8 @@ public struct LogEntryInspector<CopyAction: View>: View {
             ScrollView {
                 let lines = LogText.inspectorLines(for: entry, formattedMessage: showFormattedMessage ? formattedMessage : nil)
                 LogText.lines(lines, highlight: query.regex, scheme: colorScheme,
-                              highlightDetails: query.includeDetails)
+                              highlightDetails: query.includeDetails,
+                              traceAccent: theme.style(for: .error, in: colorScheme).text)
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
