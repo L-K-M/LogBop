@@ -7,7 +7,7 @@ private actor FileLogWorker {
     struct Snapshot: Sendable {
         var historyChanged: Bool
         var appendedEntries: Int
-        var preview: String?
+        var fragment: String?
         var fileSize: UInt64?
         var omittedOlderLines: Bool
         var atEnd: Bool
@@ -36,7 +36,7 @@ private actor FileLogWorker {
         let tailEntry = buffer.accumulator.entries.last
         return Snapshot(historyChanged: appended > 0 || tailEntry?.details.count != detailCount
                             || tailEntry?.omittedDetailCount != omittedDetails,
-                        appendedEntries: appended, preview: update.fragment, fileSize: update.fileSize,
+                        appendedEntries: appended, fragment: update.fragment, fileSize: update.fileSize,
                         omittedOlderLines: update.omittedOlderLines, atEnd: update.atEnd,
                         waitingForFile: update.waitingForFile)
     }
@@ -101,17 +101,21 @@ final class FileLogSession {
                 let snapshot = try await worker.poll()
                 guard isReading(capture) else { return }
                 pendingHistory = pendingHistory || snapshot.historyChanged
-                if preview != snapshot.preview { preview = snapshot.preview }
                 if fileSize != snapshot.fileSize { fileSize = snapshot.fileSize }
                 if snapshot.omittedOlderLines && !trimmed { trimmed = true }
 
                 let now = ContinuousClock.now
                 let publicationDue = lastPublication.map { now >= $0 + publicationInterval } ?? true
-                if pendingHistory && (snapshot.atEnd || publicationDue) {
+                let visiblePreview = Self.visiblePreview(fragment: snapshot.fragment, atEnd: snapshot.atEnd)
+                // Publish pending rows before the strip changes, early if needed,
+                // so a line that commits moves from the strip into the list in one
+                // update instead of vanishing from both until the next publication.
+                if pendingHistory && (snapshot.atEnd || publicationDue || preview != visiblePreview) {
                     guard await publishHistory(from: worker, capture: capture) else { return }
                     pendingHistory = false
                     lastPublication = now
                 }
+                if preview != visiblePreview { preview = visiblePreview }
 
                 if let start = rateStart {
                     liveEntries += snapshot.appendedEntries
@@ -151,6 +155,13 @@ final class FileLogSession {
             }
             do { try await Task.sleep(for: pollInterval) } catch { return }
         }
+    }
+
+    /// The strip shows a fragment only when a poll reaches the end of the
+    /// file. A batch that stops at its size cap usually ends partway through
+    /// a line whose rest is already on disk, which is not a live tail.
+    nonisolated static func visiblePreview(fragment: String?, atEnd: Bool) -> String? {
+        atEnd ? fragment : nil
     }
 
     private func isReading(_ capture: UUID) -> Bool {

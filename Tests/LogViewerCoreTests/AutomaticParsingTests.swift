@@ -43,6 +43,35 @@ final class AutomaticParsingTests: XCTestCase {
         XCTAssertEqual(projection.entries.map(\.id), [0])
     }
 
+    func testColoredAEMHeadersAreStructuredAndKeepTheirRawText() throws {
+        let headers: [(raw: String, level: LogLevel)] = [
+            ("\u{1B}[32m09.10.2026 14:23:45.123 *INFO* [main] com.example.App ready\u{1B}[0m", .info),
+            ("09.10.2026 14:23:45.123 *\u{1B}[1;31mERROR\u{1B}[0m* [main] com.example.App ready", .error),
+        ]
+        for format in [LogAccumulator.Format.automatic, .aem] {
+            for header in headers {
+                var capture = LogAccumulator(format: format)
+                capture.append(lines: [header.raw])
+                let entry = try XCTUnwrap(capture.entries.first)
+                XCTAssertTrue(entry.isStructured, header.raw)
+                XCTAssertEqual(entry.level, header.level, header.raw)
+                XCTAssertEqual(entry.timeOfDay, "14:23:45.123", header.raw)
+                XCTAssertEqual(entry.thread, "main", header.raw)
+                XCTAssertEqual(entry.logger, "com.example.App", header.raw)
+                XCTAssertEqual(entry.message, "ready", header.raw)
+                XCTAssertEqual(entry.headerLine, header.raw, header.raw)
+            }
+        }
+    }
+
+    func testDimmedStackFrameStaysWithItsEntry() {
+        let frame = "\u{1B}[2m    at A.b(A.java:1)\u{1B}[0m"
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: ["ERROR: x", frame])
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(capture.entries.first?.details, [frame])
+    }
+
     func testPlainLevelWithStackTraceAndRotationBoundary() {
         var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic))
         buffer.append(["ERROR: Failed", "    at example.Main.run(Main.java:2)"])
@@ -98,5 +127,50 @@ final class AutomaticParsingTests: XCTestCase {
         capture.append(lines: ["", "first"])
         XCTAssertEqual(capture.entries.count, 1)
         XCTAssertEqual(capture.entries.first?.message, "first")
+    }
+
+    func testJavaErrorAfterAnAEMHeaderStaysInItsEntry() throws {
+        let lines = [
+            "30.11.2026 10:00:00.123 *ERROR* [qtp-1] org.apache.sling.engine.impl.SlingRequestProcessorImpl service: Uncaught Throwable",
+            "java.lang.OutOfMemoryError: Java heap space",
+            "\tat java.base/java.util.Arrays.copyOf(Arrays.java:3512)",
+        ]
+        var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic))
+        buffer.append(lines)
+        let entry = try XCTUnwrap(buffer.accumulator.entries.first)
+        XCTAssertEqual(buffer.accumulator.entries.count, 1)
+        XCTAssertEqual(entry.logger, "org.apache.sling.engine.impl.SlingRequestProcessorImpl")
+        XCTAssertEqual(entry.details.count, 2)
+        XCTAssertTrue(entry.hasStackTrace)
+        XCTAssertEqual(entry.rootCause, "java.lang.OutOfMemoryError: Java heap space")
+        XCTAssertEqual(entry.fullText, lines.joined(separator: "\n"))
+        XCTAssertEqual(buffer.counts[.error], 1)
+    }
+
+    func testJavaErrorsThrowablesAndWrappersContinueTheirEntry() {
+        for lines in [
+            ["ERROR failed", "java.lang.AssertionError: bad", "\tat example.AppTest.check(AppTest.java:9)"],
+            ["ERROR: x", "java.lang.StackOverflowError", "\tat example.App.recurse(App.java:7)"],
+            ["ERROR: x", "java.lang.NoClassDefFoundError: example/Missing"],
+            ["ERROR: x", "java.lang.Throwable: debug"],
+            ["ERROR: x", "Wrapped by: java.lang.RuntimeException: x"],
+            ["plain message", "    MyError: indented"],
+        ] {
+            var capture = LogAccumulator(format: .automatic)
+            capture.append(lines: lines)
+            XCTAssertEqual(capture.entries.map(\.details), [Array(lines.dropFirst())], "\(lines)")
+        }
+    }
+
+    func testRootCauseFirstTraceReportsTheErrorBeforeItsWrappers() throws {
+        var capture = LogAccumulator(format: .automatic)
+        capture.append(lines: [
+            "ERROR: request failed", "java.lang.StackOverflowError: null", "\tat example.App.recurse(App.java:7)",
+            "Wrapped by: java.lang.RuntimeException: x", "\tat example.App.run(App.java:3)",
+        ])
+        let entry = try XCTUnwrap(capture.entries.first)
+        XCTAssertEqual(capture.entries.count, 1)
+        XCTAssertEqual(entry.details.count, 4)
+        XCTAssertEqual(entry.rootCause, "java.lang.StackOverflowError: null")
     }
 }
