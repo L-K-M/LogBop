@@ -71,24 +71,25 @@ public struct LogRow: View {
     var toggle: () -> Void
     var onMessageExpansionChange: (Bool) -> Void
     var loggerWidth: CGFloat
-    var showMetadata: Bool
+    var columns: LogRowColumns
     var dateSeparator: String?
     var metrics: Metrics
 
+    /// A standalone row reserves only the columns its own entry needs.
     public init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool, toggle: @escaping () -> Void) {
         self.init(entry: entry, highlight: highlight, wrap: wrap, expanded: expanded, loggerWidth: 230,
-                  showMetadata: entry.isStructured, metrics: Metrics(), toggle: toggle)
+                  columns: LogRowColumns([entry]), metrics: Metrics(), toggle: toggle)
     }
 
     init(entry: LogEntry, highlight: NSRegularExpression?, wrap: Bool, expanded: Bool,
-         loggerWidth: CGFloat, showMetadata: Bool, metrics: Metrics, toggle: @escaping () -> Void,
+         loggerWidth: CGFloat, columns: LogRowColumns, metrics: Metrics, toggle: @escaping () -> Void,
          onMessageExpansionChange: @escaping (Bool) -> Void = { _ in }, dateSeparator: String? = nil) {
         self.entry = entry
         self.highlight = highlight
         self.wrap = wrap
         self.expanded = expanded
         self.loggerWidth = loggerWidth
-        self.showMetadata = showMetadata
+        self.columns = columns
         self.metrics = metrics
         self.dateSeparator = dateSeparator
         self.toggle = toggle
@@ -107,12 +108,15 @@ public struct LogRow: View {
                     .accessibilityAddTraits(.isHeader)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if showMetadata {
+                switch columns {
+                case .metadata:
                     timeColumn
                     levelColumn
                     loggerColumn
-                } else if entry.level != .unknown {
-                    severity
+                case .levelAndMessage:
+                    levelColumn
+                case .message:
+                    EmptyView()
                 }
                 message
                     .font(metrics.font)
@@ -125,6 +129,8 @@ public struct LogRow: View {
                             .labelStyle(.titleAndIcon)
                     }
                     .buttonStyle(.borderless)
+                    // The greedy message would squeeze the count to nothing.
+                    .fixedSize()
                     .accessibilityLabel("\(expanded ? "Hide" : "Show") stack trace, \(entry.details.count) \(entry.details.count == 1 ? "line" : "lines")")
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("log-stack-trace-\(entry.id)")
@@ -171,6 +177,7 @@ public struct LogRow: View {
             .accessibilityHidden(!entry.isStructured)
     }
 
+    /// Always framed: the priority-1 message squeezes an unframed badge to its padding.
     @ViewBuilder private var levelColumn: some View {
         if entry.isStructured || entry.level != .unknown {
             severity.frame(width: metrics.levelWidth, alignment: .leading)
