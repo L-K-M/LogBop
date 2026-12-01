@@ -1,22 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -gt 1 || ${1:-} == --help ]]; then
-    echo 'Usage: Support/build-app.sh [OUTPUT_DIRECTORY]'
-    [[ $# == 1 && $1 == --help ]]
-    exit
-fi
+usage='Usage: Support/build-app.sh [--debug] [OUTPUT_DIRECTORY]'
+configuration=release
+output_argument=
+for argument in "$@"; do
+    case $argument in
+        --help) echo "$usage"; exit 0 ;;
+        # scripts/build.sh --debug: the lkm-build engine passes --debug through.
+        --debug) configuration=debug ;;
+        -*) echo "$usage" >&2; exit 1 ;;
+        *)
+            [[ -z $output_argument ]] || { echo "$usage" >&2; exit 1; }
+            output_argument=$argument
+            ;;
+    esac
+done
 [[ $(uname -s) == Darwin ]] || { echo 'The app bundle must be built on macOS.' >&2; exit 1; }
 
 project=$(cd "$(dirname "$0")/.." && pwd -P)
-output=${1:-"$project/dist"}
+output=${output_argument:-"$project/dist"}
 mkdir -p -- "$output"
 output=$(cd -- "$output" && pwd -P)
 destination="$output/LogBop.app"
 plist="$project/Support/Info.plist"
 identifier=$(plutil -extract CFBundleIdentifier raw "$plist")
-swift build --package-path "$project" -c release --product LogBop
-bin=$(swift build --package-path "$project" -c release --show-bin-path)
+swift build --package-path "$project" -c "$configuration" --product LogBop
+bin=$(swift build --package-path "$project" -c "$configuration" --show-bin-path)
 
 work=$(mktemp -d "$output/.log-viewer.XXXXXXXX")
 staged="$work/LogBop.app"
