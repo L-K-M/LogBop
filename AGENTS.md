@@ -32,6 +32,7 @@ backlog; keep it in step as behavior changes.
 ```sh
 swift test                  # all package tests (Linux-safe core included)
 Support/build-app.sh        # build + assemble + ad-hoc sign dist/LogBop.app
+                            #   (--debug: Debug build; an argument: other output dir)
 scripts/build.sh            # the family build entry point (lkm-build engine)
 scripts/release.sh X.Y.Z    # bump the plist version + README marker, tag vX.Y.Z
 ```
