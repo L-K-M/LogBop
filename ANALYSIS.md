@@ -6,6 +6,8 @@ File:line references and review observations refer to commit `683f119` and may d
 
 A 2026-11-30 independent review fuzzed the core against its public invariants (3,000 literal and 500 regex `LogProjection` trials with incremental updates, query changes, growing details and retention trims; 400 randomized `LogBuffer` captures; 2,000 literal-versus-regex comparisons; 5,000 randomized `ANSIText`/`LogText` inputs) and found no divergence from `LogQuery.matches`, no count mismatches and no crashes. It did find BUG-27 and sharpened BUG-17 and VIS-16 below.
 
+The opt-in log timeline bins the current filtered projection off the UI actor. It uses logged civil time when there is a usable span, and entry order otherwise. Starting or closing a timeline does not change the retained capture. Both hosts use the same chart and own the action that pauses Follow and reveals a row.
+
 ## Shovel-ready next steps
 
 - **PERF-02 Coalesce publication and filter refresh** · medium · S: removes a stale O(n) pass with a concrete ordering check.

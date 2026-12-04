@@ -147,6 +147,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         (NSApp.keyWindow as? LogWindow)?.viewState.wrap.toggle()
     }
 
+    @objc private func toggleTimeline(_ sender: Any?) {
+        (NSApp.keyWindow as? LogWindow)?.viewState.showsTimeline.toggle()
+    }
+
     @objc private func jumpToLatest(_ sender: Any?) {
         (NSApp.keyWindow as? LogWindow)?.viewState.jumpToLatest()
     }
@@ -190,6 +194,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return window != nil
         case #selector(toggleWrap(_:)):
             menuItem.state = window?.viewState.wrap == true ? .on : .off
+            return window != nil
+        case #selector(toggleTimeline(_:)):
+            menuItem.state = window?.viewState.showsTimeline == true ? .on : .off
             return window != nil
         case #selector(applyLevelPreset(_:)), #selector(clearFilters(_:)):
             return window != nil
@@ -316,6 +323,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let wrap = view.addItem(withTitle: "Wrap Long Lines", action: #selector(toggleWrap(_:)), keyEquivalent: "w")
         wrap.keyEquivalentModifierMask = [.command, .shift]
         wrap.target = self
+        view.addItem(withTitle: "Show Log Timeline", action: #selector(toggleTimeline(_:)), keyEquivalent: "").target = self
         let levels = submenu("Levels", in: view)
         for preset in LevelPreset.allCases {
             let item = levels.addItem(withTitle: preset.title, action: #selector(applyLevelPreset(_:)),

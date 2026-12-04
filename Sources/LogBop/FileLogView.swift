@@ -33,6 +33,14 @@ struct FileLogView: View {
             MemphisStripe()
             controls
             Divider()
+            if viewState.showsTimeline {
+                LogTimelineView(filter: filter) { id in
+                    if rowsAreCurrent { navigate(to: id) }
+                }
+                .disabled(!rowsAreCurrent)
+                .background(MemphisPalette.panel(colorScheme))
+                Divider()
+            }
             VSplitView {
                 entriesView
                     .frame(minHeight: 115, maxHeight: .infinity)
@@ -113,9 +121,7 @@ struct FileLogView: View {
             return
         }
         showGoToTime = false
-        viewState.setFollow(false, tailID: session.entries.last?.id)
-        selection = match
-        focusRequest += 1
+        navigate(to: match)
     }
 
     private var entriesView: some View {
@@ -226,8 +232,12 @@ struct FileLogView: View {
             showToast(direction == .next ? "Wrapped to first match" : "Wrapped to last match",
                       systemImage: "arrow.uturn.backward")
         }
+        navigate(to: step.id)
+    }
+
+    private func navigate(to id: LogEntry.ID) {
         viewState.setFollow(false, tailID: session.entries.last?.id)
-        selection = step.id
+        selection = id
         focusRequest += 1
     }
 
@@ -281,6 +291,11 @@ struct FileLogView: View {
                         .foregroundStyle(.secondary)
                         .help("Match position")
                 }
+                Toggle(isOn: $viewState.showsTimeline) { Image(systemName: "chart.xyaxis.line") }
+                    .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
+                    .help("Show the log timeline to find bursts and jump to their entries")
+                    .accessibilityLabel("Show Log Timeline")
+                    .accessibilityIdentifier("show-log-timeline")
                 Menu {
                     Button("Copy Visible Entries") {
                         guard canExport else { return }
@@ -302,6 +317,7 @@ struct FileLogView: View {
             HStack(spacing: 10) {
                 LogLevelFilter(levels: $query.levels, counts: session.counts, showsUnknown: true,
                                countScope: "Counts cover all retained entries.")
+                    .fixedSize(horizontal: true, vertical: false)
                 TextField("Logger", text: Binding(get: { query.logger }, set: {
                     guard $0 != query.logger else { return }
                     query.logger = $0

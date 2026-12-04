@@ -26,12 +26,14 @@ Use **⌘F** to search the full header and continuation lines, with optional reg
 
 The **?** level toggle controls entries with no recognized level. The level buttons and the footer count across the full retained history.
 
+Choose **View → Show Log Timeline** or use the chart button above the log to see matching entries by level. Hover over an interval for counts and click it to pause Follow and jump to its first entry at the highest severity. Focus the chart and use the arrow keys to move between populated intervals, then press Return to jump. Logs without a usable time span use entry order.
+
 The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the path after rotation or truncation and preserves captured rows within those limits. A still-growing line is shown separately until it is committed, so it stays out of results, counts, and exports. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked. A core-library capture with a smaller custom byte budget keeps its newest entry even when that one entry exceeds the budget.
 
 ## Swift package
 
 - `LogViewerCore` exposes `LogAccumulator`, `LogBuffer`, `LogQuery`, `LogProjection` and `LogTimeNavigation` for parsing, searching and time navigation over captured lines. `LogFileTail` reads a local file in bounded batches. Core builds on macOS and Linux.
-- `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField` and `LogFilter`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced. To recolor the level filter pills, row level badges and the inspector's level label, set `.environment(\.logViewerTheme, theme)` with a `LogViewerTheme` that returns a `LogLevelStyle` for each level and color scheme. Without one, the views use `LogViewerTheme.standard`.
+- `LogViewerUI` provides the macOS `LogEntryList`, `LogEntryInspector`, `LogLevelFilter`, `LogSearchField`, `LogFilter` and `LogTimelineView`. The host supplies entries, a revision and a capture identifier. Use ascending entry IDs within a capture and change the capture identifier when its history is replaced. The timeline reads the filter's visible entries and passes a jump target to the host. Set `.environment(\.logViewerTheme, theme)` with a `LogViewerTheme` to recolor levels in the shared views. The default is `LogViewerTheme.standard`.
 - `LogFilter` rescans the newest entries even when a host reuses a revision; change the revision whenever the entries change.
 - `LogBop` builds the standalone app.
 
