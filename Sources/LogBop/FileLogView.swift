@@ -291,7 +291,7 @@ struct FileLogView: View {
                         .foregroundStyle(.secondary)
                         .help("Match position")
                 }
-                Toggle(isOn: $viewState.showsTimeline) { Image(systemName: "chart.xyaxis.line") }
+                Toggle(isOn: $viewState.showsTimeline) { Image(systemName: "chart.bar.xaxis") }
                     .toggleStyle(MemphisToggleStyle(accent: MemphisPalette.aqua))
                     .help("Show the log timeline to find bursts and jump to their entries")
                     .accessibilityLabel("Show Log Timeline")

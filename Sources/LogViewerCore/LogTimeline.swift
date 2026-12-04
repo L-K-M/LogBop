@@ -29,10 +29,10 @@ public struct LogTimeline: Equatable, Sendable {
     /// Use logged civil time when it spans more than one instant. Undated
     /// entries inherit the preceding time (the first logged time for a leading
     /// preamble). Otherwise use equal groups of entries in displayed order.
-    public static func build(entries: [LogEntry], bucketCount: Int = 64,
+    public static func build(entries: [LogEntry], bucketCount: Int = 256,
                              isCancelled: () -> Bool = { false }) -> Self? {
         guard !entries.isEmpty, !isCancelled() else { return nil }
-        let requestedCount = min(entries.count, max(1, min(128, bucketCount)))
+        let requestedCount = min(entries.count, max(1, min(256, bucketCount)))
         var times: [Int64?] = []
         times.reserveCapacity(entries.count)
         var first: Int64?

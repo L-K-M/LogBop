@@ -6,6 +6,7 @@ import SwiftUI
 public struct LogTimelineView: View {
     @Environment(\.logViewerTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
     @FocusState private var chartFocused: Bool
     @State private var plot: Plot?
     @State private var cursor: Int?
@@ -151,25 +152,28 @@ public struct LogTimelineView: View {
             context.fill(Path(marker), with: .color(.secondary.opacity(0.18)))
         }
 
-        // Draw severe levels last, with markers so small bursts are still
-        // visible above a high-volume stream of informational entries.
-        for level in LogTimeline.levels.reversed() {
-            guard timeline.buckets.contains(where: { $0.counts[level] != nil }) else { continue }
-            var line = Path()
-            var markers = Path()
-            for (index, bucket) in timeline.buckets.enumerated() {
+        // One physical pixel per mark, with a visible minimum height for low
+        // counts. Empty intervals stay blank. At widths where adjacent marks
+        // share a pixel, the higher severity stays visible.
+        let pixel = 1 / max(1, displayScale)
+        let baseline = ((plotHeight + 3) / pixel).rounded(.down) * pixel
+        var marks: [LogLevel: Path] = [:]
+        for (index, bucket) in timeline.buckets.enumerated() {
+            let occupied = LogTimeline.levels.filter { bucket.counts[$0] != nil }
+            guard !occupied.isEmpty else { continue }
+            let stride = min(2 * pixel, width / CGFloat(occupied.count))
+            let start = (CGFloat(index) + 0.5) * width - CGFloat(occupied.count - 1) * stride / 2
+            for (offset, level) in occupied.enumerated() {
                 let count = bucket.counts[level, default: 0]
-                let point = CGPoint(x: (CGFloat(index) + 0.5) * width,
-                                    y: 3 + (1 - CGFloat(count) / CGFloat(peak)) * plotHeight)
-                if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
-                if count > 0 && (level == .error || timeline.buckets.count == 1) {
-                    markers.addEllipse(in: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
-                }
+                let x = ((start + CGFloat(offset) * stride) / pixel).rounded(.down) * pixel
+                let height = max(2, (CGFloat(count) / CGFloat(peak) * plotHeight / pixel).rounded()) * pixel
+                marks[level, default: Path()].addRect(CGRect(x: x, y: baseline - height, width: pixel, height: height))
             }
+        }
+        for level in LogTimeline.levels.reversed() {
+            guard let marks = marks[level] else { continue }
             let color = theme.style(for: level, in: colorScheme).text
-            context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: level == .error ? 1.75 : 1,
-                lineCap: .round, lineJoin: .round, dash: level == .unknown ? [2, 3] : []))
-            context.fill(markers, with: .color(color))
+            context.fill(marks, with: .color(color))
         }
     }
 

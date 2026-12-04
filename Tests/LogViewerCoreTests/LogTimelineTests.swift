@@ -55,7 +55,7 @@ final class LogTimelineTests: XCTestCase {
         let entries = (0..<1_000).map { entry($0, .unknown) }
         XCTAssertNil(LogTimeline.build(entries: []))
         XCTAssertEqual(LogTimeline.build(entries: entries, bucketCount: 0)?.buckets.count, 1)
-        XCTAssertEqual(LogTimeline.build(entries: entries, bucketCount: .max)?.buckets.count, 128)
+        XCTAssertEqual(LogTimeline.build(entries: entries, bucketCount: .max)?.buckets.count, 256)
         var checks = 0
         XCTAssertNil(LogTimeline.build(entries: entries, isCancelled: {
             checks += 1

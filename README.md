@@ -26,7 +26,7 @@ Use **⌘F** to search the full header and continuation lines, with optional reg
 
 The **?** level toggle controls entries with no recognized level. The level buttons and the footer count across the full retained history.
 
-Choose **View → Show Log Timeline** or use the chart button above the log to see matching entries by level. Hover over an interval for counts and click it to pause Follow and jump to its first entry at the highest severity. Focus the chart and use the arrow keys to move between populated intervals, then press Return to jump. Logs without a usable time span use entry order.
+Choose **View → Show Log Timeline** or use the chart button above the log to see matching entries by level as thin bars. Hover over an interval for counts and click it to pause Follow and jump to its first entry at the highest severity. Focus the chart and use the arrow keys to move between populated intervals, then press Return to jump. Logs without a usable time span use entry order.
 
 The app reads up to 40,000 recent lines or 8 MiB on open. While watching, it retains about 40,000 entries and up to 32 MiB of entry text per window. It follows the path after rotation or truncation and preserves captured rows within those limits. A still-growing line is shown separately until it is committed, so it stays out of results, counts, and exports. It recognizes Sling/AEM log headers, common plain-text level prefixes and Java stack traces. Other lines are displayed as text. Individual lines over 64 KiB are clipped and marked. A core-library capture with a smaller custom byte budget keeps its newest entry even when that one entry exceeds the budget.
 
