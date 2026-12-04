@@ -68,7 +68,9 @@ public struct LogLevelFilter: View {
             .background(active ? style.accentFill : Color.clear, in: Capsule())
             .foregroundStyle(active ? style.onAccent : style.text)
             // strokeBorder keeps the outline within the pill; stroke would straddle its edge.
-            .overlay(Capsule().strokeBorder(active ? Color.clear : style.text))
+            .overlay(Capsule().strokeBorder(active ? Color.clear : style.text).allowsHitTesting(false))
+            // A plain button needs a hit area for the transparent interior of a hidden level.
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .contextMenu {
