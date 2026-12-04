@@ -21,9 +21,15 @@ public final class LogFilter {
         var query: LogQuery?
         var captureID: UUID?
         var revision: Int?
+        var sequence: Int?
     }
 
     private var result = Result()
+
+    var timelineInput: (sequence: Int, captureID: UUID, query: LogQuery, entries: [LogEntry])? {
+        guard let sequence = result.sequence, let captureID = result.captureID, let query = result.query else { return nil }
+        return (sequence, captureID, query, result.entries)
+    }
 
     private struct Input: Equatable {
         var revision: Int
@@ -99,7 +105,7 @@ public final class LogFilter {
         self.source = source
         if query.isEmpty || !regexValid {
             result = Result(entries: regexValid ? source : [], highlight: requestedHighlight,
-                            query: query, captureID: captureID, revision: revision)
+                            query: query, captureID: captureID, revision: revision, sequence: next.sequence)
             isFiltering = false
             return
         }
@@ -140,12 +146,12 @@ public final class LogFilter {
                 } onCancel: {
                     scan.cancel()
                 }
-                await waitBeforeApplyingScan()
+                await self?.waitBeforeApplyingScan()
                 guard let self, !Task.isCancelled, self.scanGeneration == generation, let updated else { return }
                 self.projection = updated
                 self.result = Result(entries: updated.entries, highlight: highlight,
                                      isRegexTooSlow: updated.isRegexTooSlow, query: current.query,
-                                     captureID: current.captureID, revision: current.revision)
+                                     captureID: current.captureID, revision: current.revision, sequence: current.sequence)
                 self.isFiltering = false
                 if self.input == current { return }
             }

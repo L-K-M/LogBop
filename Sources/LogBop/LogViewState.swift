@@ -54,6 +54,7 @@ final class LogViewState {
 
     private(set) var follow = true
     var wrap = true
+    var showsTimeline = false
     private var textStep = LogViewState.actualTextStep
     var textScale: CGFloat {
         CGFloat(min(Double(LogViewState.maximumTextScale),
