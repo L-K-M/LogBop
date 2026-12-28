@@ -93,6 +93,55 @@ final class LogFileTailTests: XCTestCase {
         }
     }
 
+    func testHistoryCutInsideLongLineStaysHiddenAcrossPolls() throws {
+        try withFile { url in
+            // One batch reads at most eight 64 KiB chunks. Start a byte
+            // into the long line and reach its terminator in the next poll.
+            let budget = 9 * 64 * 1024
+            try write(String(repeating: "x", count: budget + 1), to: url)
+            let tail = LogFileTail(url: url, historyBytes: budget)
+            let first = try tail.poll()
+            XCTAssertTrue(first.omittedOlderLines)
+            XCTAssertFalse(first.atEnd)
+            XCTAssertTrue(first.lines.isEmpty)
+            XCTAssertNil(first.fragment)
+
+            try append(Data("\r\nfirst\r\npart".utf8), to: url)
+            let second = try tail.poll()
+            XCTAssertTrue(second.atEnd)
+            XCTAssertFalse(second.startsNewFile)
+            XCTAssertEqual(second.lines, ["first"])
+            XCTAssertEqual(second.fragment, "part")
+
+            try append(Data("ial\n".utf8), to: url)
+            XCTAssertEqual(try tail.poll().lines, ["partial"])
+            XCTAssertTrue(try tail.poll().lines.isEmpty)
+        }
+    }
+
+    func testTruncateWhileSkippingLongLineKeepsFirstReplacementLine() throws {
+        try withFile { url in
+            let budget = 9 * 64 * 1024
+            try write(String(repeating: "x", count: budget + 1), to: url)
+            let tail = LogFileTail(url: url, historyBytes: budget)
+            let first = try tail.poll()
+            XCTAssertTrue(first.omittedOlderLines)
+            XCTAssertFalse(first.atEnd)
+
+            // Regrow past the previous offset on the same inode. Only the
+            // anchor in the skipped bytes distinguishes this from an append.
+            let writer = try FileHandle(forWritingTo: url)
+            defer { try? writer.close() }
+            try writer.truncate(atOffset: 0)
+            try writer.write(contentsOf: Data(("new\n" + String(repeating: "y", count: budget)).utf8))
+
+            let replacement = try tail.poll()
+            XCTAssertTrue(replacement.startsNewFile)
+            XCTAssertNil(replacement.previousFragment)
+            XCTAssertEqual(replacement.lines, ["new"])
+        }
+    }
+
     func testOversizedUnterminatedLineStaysClippedAcrossTheBatchLimit() throws {
         try withFile { url in
             let chunkSize = 64 * 1024
