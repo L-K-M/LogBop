@@ -582,7 +582,10 @@ public struct LogQuery: Equatable, Sendable {
     }
 
     public static func == (lhs: LogQuery, rhs: LogQuery) -> Bool {
-        lhs.text == rhs.text && lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
+        // Literal search accepts canonical equivalents. A regex edit must
+        // invalidate the projection even when only the Unicode spelling changed.
+        lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
+            && (lhs.isRegex ? lhs.text.utf8.elementsEqual(rhs.text.utf8) : lhs.text == rhs.text)
             && lhs.levels == rhs.levels && lhs.logger == rhs.logger && lhs.loggerIsExact == rhs.loggerIsExact
             && lhs.thread == rhs.thread && lhs.includeDetails == rhs.includeDetails
     }

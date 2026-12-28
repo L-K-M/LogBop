@@ -13,6 +13,13 @@ final class LogRegexCache: @unchecked Sendable {
         var text: String
         var isRegex: Bool
         var caseSensitive: Bool
+
+        // ICU compiles the exact pattern, even when Swift considers two
+        // Unicode spellings of the same character equal.
+        static func == (lhs: Key, rhs: Key) -> Bool {
+            lhs.isRegex == rhs.isRegex && lhs.caseSensitive == rhs.caseSensitive
+                && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        }
     }
 
     private let lock = NSLock()
