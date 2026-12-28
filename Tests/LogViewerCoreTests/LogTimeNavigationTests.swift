@@ -33,6 +33,7 @@ final class LogTimeNavigationTests: XCTestCase {
             ("14:23:45", "30.11.2026 14:23:45.000"),
             ("14:23:45.123", "30.11.2026 14:23:45.123"),
             ("14:23:45,1", "30.11.2026 14:23:45.100"),
+            ("9:08:07,009", "30.11.2026 09:08:07.009"),
             ("14:23:45.12", "30.11.2026 14:23:45.120"),
             ("30.11.2026 14:23", "30.11.2026 14:23:00.000"),
             ("2026-11-30 14:23", "30.11.2026 14:23:00.000"),
@@ -49,7 +50,9 @@ final class LogTimeNavigationTests: XCTestCase {
     func testTargetParsingRejectsInvalidInput() {
         let reference = "30.11.2026 10:00:00.000"
         for input in ["", "   ", "25:00", "14:60", "14:23:45.1234", "14:23:45.",
-                      "30.02.2026 10:00", "31.04.2026 10:00", "10.00", "30.11.2026"] {
+                      "30.02.2026 10:00", "31.04.2026 10:00", "10.00", "30.11.2026",
+                      "14:23.5", "14:23,123", "T14:23", "2026-11-3014:23", "30.11.202614:23",
+                      "14:23:４５", "14:23:45.１２３"] {
             XCTAssertNil(LogTimeNavigation.target(for: input, referenceTimestamp: reference), input)
         }
         XCTAssertNil(LogTimeNavigation.target(for: "14:23", referenceTimestamp: nil))

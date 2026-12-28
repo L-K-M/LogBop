@@ -11,7 +11,7 @@ public enum LogTimeNavigation {
     /// `yyyy-MM-dd[ T]HH:mm[:ss[.SSS]]`. A comma may replace the fractional
     /// point, and a time-only target takes its day from `referenceTimestamp`.
     private static let targetPattern = try? NSRegularExpression(
-        pattern: #"^(?:(\d{2})\.(\d{2})\.(\d{4})|(\d{4})-(\d{2})-(\d{2}))?[ T]?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[.,](\d{1,3}))?$"#)
+        pattern: #"^(?:([0-9]{2})\.([0-9]{2})\.([0-9]{4}) |([0-9]{4})-([0-9]{2})-([0-9]{2})[ T])?([0-9]{1,2}):([0-9]{2})(?::([0-9]{2})(?:[.,]([0-9]{1,3}))?)?$"#)
 
     /// The target as civil milliseconds, or nil when the input is invalid or a
     /// time-only target has no usable reference date.
