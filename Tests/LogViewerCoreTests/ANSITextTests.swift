@@ -82,6 +82,39 @@ final class ANSITextTests: XCTestCase {
         XCTAssertTrue(entry.headerLine.hasSuffix(message))
     }
 
+    func testStyleChangeBeforeCombiningMarkKeepsTheMarkInTheNewRun() {
+        let styled = ANSIText("cafe\(escape)[31m\u{301} opened")
+        XCTAssertEqual(Array(styled.text.utf8), Array("cafe\u{301} opened".utf8))
+        XCTAssertEqual(styled.runs.map(\.text), ["cafe", "\u{301} opened"])
+        XCTAssertEqual(styled.runs.map(\.style.foreground), [nil, .indexed(1)])
+    }
+
+    func testEscapesBetweenScalarsPreserveVisibleBytes() {
+        let text = "e\u{301} 👩🏽\u{200D}💻 ✈\u{FE0F} 中文"
+        let scalars = text.unicodeScalars
+        for code in ["[0m", "[2K", "(B", "]0;title\(escape)\\", "]0;title\u{7}"] {
+            for split in scalars.indices {
+                let raw = String(scalars[..<split]) + escape + code + String(scalars[split...])
+                XCTAssertEqual(Array(ANSIText.visibleText(in: raw).utf8), Array(text.utf8),
+                               "Escape \(code.debugDescription) at byte \(String(scalars[..<split]).utf8.count)")
+            }
+        }
+    }
+
+    func testStyledHeaderKeepsCombiningMarkInSearchAndExport() throws {
+        let line = "09.10.2026 14:23:45.123 *INFO* [main] com.example.App cafe\(escape)[0m\u{301}"
+        var buffer = LogBuffer(accumulator: LogAccumulator(format: .automatic))
+        buffer.append([line])
+        let entry = try XCTUnwrap(buffer.accumulator.entries.first)
+        var query = LogQuery()
+        query.text = "cafe\u{301}"
+        XCTAssertTrue(query.matches(entry))
+        let record = try JSONDecoder().decode(LogEntryRecord.self, from: Data(entry.jsonString().utf8))
+        XCTAssertEqual(Array(record.message.utf8), Array(query.text.utf8))
+        XCTAssertEqual(Array(entry.headerLine.utf8), Array(line.utf8))
+        XCTAssertEqual(Array(entry.fullText.utf8), Array(line.utf8))
+    }
+
     func testMalformedEscapesKeepAdjacentUnicodeAndLines() {
         XCTAssertEqual(ANSIText.visibleText(in: "a\(escape)[3🪩b"), "a🪩b")
         XCTAssertEqual(ANSIText.visibleText(in: "a\(escape)]unfinished\nnext"), "a]unfinished\nnext")
