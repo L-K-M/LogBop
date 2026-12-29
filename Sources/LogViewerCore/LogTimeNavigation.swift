@@ -52,8 +52,10 @@ public enum LogTimeNavigation {
     /// The first entry at or after `target` in file order, or nil when every
     /// retained entry is older. A plain entry uses the preceding structured
     /// entry's time, so it is only reachable once a structured entry has been
-    /// seen.
-    public static func firstID(atOrAfter target: Int64, in entries: [LogEntry]) -> LogEntry.ID? {
+    /// seen. A filter limits which entries can be selected. Hidden headers
+    /// still supply the time for plain entries that follow them.
+    public static func firstID(atOrAfter target: Int64, in entries: [LogEntry],
+                               visibleIDs: Set<LogEntry.ID>? = nil) -> LogEntry.ID? {
         var lastTime: Int64?
         for entry in entries {
             let time: Int64?
@@ -63,7 +65,7 @@ public enum LogTimeNavigation {
             } else {
                 time = lastTime
             }
-            if let time, time >= target { return entry.id }
+            if let time, time >= target, visibleIDs?.contains(entry.id) ?? true { return entry.id }
         }
         return nil
     }
