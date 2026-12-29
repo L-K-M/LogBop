@@ -44,30 +44,34 @@ public struct ANSIText: Equatable, Sendable {
     public init(_ text: String) {
         var runs: [Run] = []
         var style = Style()
-        var runStart = text.startIndex
-        var index = text.startIndex
+        // A combining mark or emoji modifier can join the final ASCII character
+        // of an escape. Consume only the scalars that belong to the sequence.
+        let scalars = text.unicodeScalars
+        var runStart = scalars.startIndex
+        var index = scalars.startIndex
 
         func closeRun(_ end: String.Index) {
             if runStart < end { runs.append(Run(text: text[runStart..<end], style: style)) }
             runStart = end
         }
 
-        while index < text.endIndex, let scalar = text[index].unicodeScalars.first {
+        while index < scalars.endIndex {
+            let scalar = scalars[index]
             if scalar == "\u{1B}" {
                 closeRun(index)
-                let (next, updated) = Self.escape(in: text, at: index, style: style)
+                let (next, updated) = Self.escape(in: scalars, at: index, style: style)
                 index = next
                 style = updated
                 runStart = index
             } else if scalar.value < 0x20 && scalar != "\t" && scalar != "\n" && scalar != "\r" {
                 closeRun(index)
-                index = text.index(after: index)
+                index = scalars.index(after: index)
                 runStart = index
             } else {
-                index = text.index(after: index)
+                index = scalars.index(after: index)
             }
         }
-        closeRun(text.endIndex)
+        closeRun(scalars.endIndex)
         if runs.count == 1, runs[0].style == Style(), runs[0].text == text[...] {
             self.text = text
         } else {
@@ -88,7 +92,8 @@ public struct ANSIText: Equatable, Sendable {
         }
     }
 
-    private static func escape(in text: String, at start: String.Index, style: Style) -> (String.Index, Style) {
+    private static func escape(in text: String.UnicodeScalarView, at start: String.Index,
+                               style: Style) -> (String.Index, Style) {
         var index = text.index(after: start)
         guard index < text.endIndex else { return (index, style) }
         switch text[index] {
@@ -97,7 +102,8 @@ public struct ANSIText: Equatable, Sendable {
             var value: UInt32 = 0
             index = text.index(after: index)
             var hasUnsupportedParameters = false
-            while index < text.endIndex, let scalar = text[index].unicodeScalars.first?.value {
+            while index < text.endIndex {
+                let scalar = text[index].value
                 switch scalar {
                 case 0x3B, 0x3A:
                     parameters.append(value)
@@ -119,7 +125,8 @@ public struct ANSIText: Equatable, Sendable {
         case "]":
             let open = index
             index = text.index(after: index)
-            while index < text.endIndex, let scalar = text[index].unicodeScalars.first {
+            while index < text.endIndex {
+                let scalar = text[index]
                 if scalar == "\u{7}" { return (text.index(after: index), style) }
                 if scalar == "\u{1B}" {
                     let next = text.index(after: index)
@@ -135,12 +142,10 @@ public struct ANSIText: Equatable, Sendable {
         default:
             // Other escapes consist of optional intermediate bytes and an
             // ASCII final byte. Leave adjacent Unicode and newlines visible.
-            while index < text.endIndex, let scalar = text[index].unicodeScalars.first?.value,
-                  (0x20...0x2F).contains(scalar) {
+            while index < text.endIndex, (0x20...0x2F).contains(text[index].value) {
                 index = text.index(after: index)
             }
-            if index < text.endIndex, let scalar = text[index].unicodeScalars.first?.value,
-               (0x30...0x7E).contains(scalar) {
+            if index < text.endIndex, (0x30...0x7E).contains(text[index].value) {
                 index = text.index(after: index)
             }
             return (index, style)
