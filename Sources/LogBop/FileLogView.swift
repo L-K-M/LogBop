@@ -99,11 +99,15 @@ struct FileLogView: View {
         showGoToTime = true
     }
 
-    /// The selected structured row, or the newest one, supplies the day for a
-    /// time-only target.
+    /// The selected structured row, or the header of the newest visible row, supplies
+    /// the day for a time-only target.
     private var goToTimeReference: LogEntry? {
         if let selection, let entry = filter.displayedEntry(id: selection), entry.isStructured { return entry }
-        return session.entries.last(where: \.isStructured)
+        return LogTimeNavigation.newestHeader(in: session.entries, visibleIDs: filteredIDs)
+    }
+
+    private var filteredIDs: Set<LogEntry.ID>? {
+        query.isEmpty ? nil : Set(filter.entries.map(\.id))
     }
 
     private func submitGoToTime() {
@@ -116,11 +120,13 @@ struct FileLogView: View {
             goToTimeMessage = "Enter a time such as 14:23, 14:23:45.123 or 30.11.2026 14:23."
             return
         }
-        let visibleIDs = query.isEmpty ? nil : Set(filter.entries.map(\.id))
+        let visibleIDs = filteredIDs
         guard let match = LogTimeNavigation.firstID(atOrAfter: target, in: session.entries,
                                                     visibleIDs: visibleIDs) else {
-            if let newest = session.entries.last(where: \.isStructured) {
-                goToTimeMessage = "No visible entry at or after \(goToTimeInput). The newest retained entry is at \(newest.timeOfDay)."
+            if visibleIDs?.isEmpty == true {
+                goToTimeMessage = "The filter hides every entry."
+            } else if let newest = LogTimeNavigation.newestHeader(in: session.entries, visibleIDs: visibleIDs) {
+                goToTimeMessage = "No visible entry at or after \(goToTimeInput). The newest one is at \(newest.timeOfDay)."
             } else {
                 goToTimeMessage = "This log has no parsed timestamps."
             }

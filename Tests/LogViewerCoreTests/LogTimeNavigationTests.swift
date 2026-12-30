@@ -98,6 +98,26 @@ final class LogTimeNavigationTests: XCTestCase {
                                                 visibleIDs: [detail.id]))
     }
 
+    func testATimeAloneMeansTheDayOfTheNewestVisibleEntry() throws {
+        let error = structured(0, "01.03.2028 10:45:00.000")
+        let nextDay = structured(1, "02.03.2028 09:00:00.000")
+        let detail = LogEntry(id: 2, message: "ERROR: offline")
+        let entries = [error, nextDay, detail]
+        func day(_ visible: Set<LogEntry.ID>?) -> String? {
+            LogTimeNavigation.newestHeader(in: entries, visibleIDs: visible)?.timestamp
+        }
+
+        XCTAssertEqual(day(nil), nextDay.timestamp)
+        XCTAssertEqual(day([error.id]), error.timestamp)
+        XCTAssertEqual(day([error.id, detail.id]), nextDay.timestamp, "its own header is hidden")
+        XCTAssertEqual(day([]), nextDay.timestamp)
+        XCTAssertNil(LogTimeNavigation.newestHeader(in: [detail]))
+        XCTAssertNil(LogTimeNavigation.newestHeader(in: []))
+
+        let target = try XCTUnwrap(LogTimeNavigation.target(for: "10:30", referenceTimestamp: day([error.id])))
+        XCTAssertEqual(LogTimeNavigation.firstID(atOrAfter: target, in: entries, visibleIDs: [error.id]), error.id)
+    }
+
     func testFirstIDSkipsPlainEntriesBeforeTheFirstStructuredEntry() {
         let entries = [
             LogEntry(id: 0, message: "plain before"),

@@ -70,6 +70,13 @@ public enum LogTimeNavigation {
         return nil
     }
 
+    /// The header that dates the newest entry in the results, even if a filter hides
+    /// the header itself. A target without a date means its day.
+    public static func newestHeader(in entries: [LogEntry], visibleIDs: Set<LogEntry.ID>? = nil) -> LogEntry? {
+        let newest = visibleIDs.flatMap { ids in entries.lastIndex { ids.contains($0.id) } }
+        return entries.prefix((newest ?? entries.count - 1) + 1).last(where: \.isStructured)
+    }
+
     /// The `dd.MM.yyyy` date of an AEM or ISO reference timestamp.
     private static func referenceDatePrefix(of reference: String) -> String? {
         guard reference.count >= 10 else { return nil }
