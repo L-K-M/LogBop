@@ -87,6 +87,8 @@ Review-backed branches that are not merged yet. CI is green for each; the GLM re
 
 ### FEAT-04 Go to Time
 
+- Under a filter, Go to Time reads the retained timestamps in file order and selects only a visible entry. A hidden header can still supply the time of a plain row. If no structured row is selected, a time without a date means the day of the newest visible row.
+
 - **Pull request:** #110 · branch `codex/go-to-time`
 - **Implemented scope:** `LogTimestamp.civilMilliseconds(_:)` compares logged fields as civil time with no time zone, sharing the days-from-civil helper with `parse`. `LogTimeNavigation` parses `HH:mm[:ss[.SSS]]`, `dd.MM.yyyy HH:mm[:ss[.SSS]]` and `yyyy-MM-dd[ T]HH:mm[:ss[.SSS]]` (comma fractions allowed; a time-only target takes its day from the selected or newest structured entry) and finds the first entry at or after the target in file order, with plain entries inheriting the preceding structured time. Edit ▸ Find ▸ Go to Time… (⌘L) opens a sheet prefilled from that entry; a match pauses follow, selects and centres the row. Inline messages cover invalid input, no parsed timestamps and no entry after the target, naming the newest retained entry.
 - **Verification:** six `LogTimeNavigationTests` cover GMT agreement with `parse`, the grammar, invalid input, file-order navigation, plain-entry inheritance and DST fall-back. Manual with the built app: prefilled `10:00:05.000`; `10:00:02` selects and closes; `25:00` and `30.11.2026 23:00` keep the sheet open with the inline message.

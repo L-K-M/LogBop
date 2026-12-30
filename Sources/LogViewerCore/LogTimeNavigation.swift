@@ -52,8 +52,10 @@ public enum LogTimeNavigation {
     /// The first entry at or after `target` in file order, or nil when every
     /// retained entry is older. A plain entry uses the preceding structured
     /// entry's time, so it is only reachable once a structured entry has been
-    /// seen.
-    public static func firstID(atOrAfter target: Int64, in entries: [LogEntry]) -> LogEntry.ID? {
+    /// seen. A filter limits which entries can be selected. Hidden headers
+    /// still supply the time for plain entries that follow them.
+    public static func firstID(atOrAfter target: Int64, in entries: [LogEntry],
+                               visibleIDs: Set<LogEntry.ID>? = nil) -> LogEntry.ID? {
         var lastTime: Int64?
         for entry in entries {
             let time: Int64?
@@ -63,9 +65,16 @@ public enum LogTimeNavigation {
             } else {
                 time = lastTime
             }
-            if let time, time >= target { return entry.id }
+            if let time, time >= target, visibleIDs?.contains(entry.id) ?? true { return entry.id }
         }
         return nil
+    }
+
+    /// The header that dates the newest entry in the results, even if a filter hides
+    /// the header itself. A target without a date means its day.
+    public static func newestHeader(in entries: [LogEntry], visibleIDs: Set<LogEntry.ID>? = nil) -> LogEntry? {
+        let newest = visibleIDs.flatMap { ids in entries.lastIndex { ids.contains($0.id) } }
+        return entries.prefix((newest ?? entries.count - 1) + 1).last(where: \.isStructured)
     }
 
     /// The `dd.MM.yyyy` date of an AEM or ISO reference timestamp.
